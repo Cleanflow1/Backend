@@ -1,11 +1,10 @@
 {
   "name": "Cleanflow-BE",
   "version": "1.0.0",
-  "type": "module",
   "main": "src/server.js",
   "scripts": {
-    "start": "node init && node src/server.js",
-    "dev": "node init && node --watch src/server.js"
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

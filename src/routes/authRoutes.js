@@ -3,7 +3,7 @@ const {
   signupCustomer,
   signupCleaner,
 } = require("../controllers/signupController");
-const { signupRules, handleValidation } = require("../middleware/validate");
+const { signupRules, handleValidation } = require("../middlewares/validate");
 
 router.post("/signup/customer", signupRules, handleValidation, signupCustomer);
 router.post("/signup/cleaner", signupRules, handleValidation, signupCleaner);
