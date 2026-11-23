@@ -2,6 +2,8 @@ require("dotenv").config();
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
+const swaggerUi = require("swagger-ui-express");
+const swaggerSpec = require("./config/swagger");
 
 const app = express();
 
@@ -13,6 +15,12 @@ app.use(
   }),
 );
 app.use(express.json({ limit: "10kb" })); // parse JSON bodies, reject oversized ones
+
+// ---------- API docs ----------
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+  customSiteTitle: 'CleanFlow API Docs',
+}));
+app.get('/api-docs.json', (req, res) => res.json(swaggerSpec)); // raw spec
 
 // ---------- Routes ----------
 app.get("/api/health", (req, res) => res.json({ status: "ok" }));
