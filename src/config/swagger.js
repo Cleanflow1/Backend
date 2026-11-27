@@ -72,8 +72,10 @@ const swaggerSpec = {
   },
   servers: [
     { url: `http://localhost:${port}`, description: "Local development" },
-    // Add your deployed URL here when you have one:
-    // { url: 'https://api.cleanflow.com', description: 'Production' },
+    {
+      url: "https://cleanflow-backend-qxpz.onrender.com",
+      description: "Production (Render)",
+    },
   ],
   tags: [
     { name: "Auth", description: "Sign-up and authentication" },
