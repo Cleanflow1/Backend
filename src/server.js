@@ -25,6 +25,7 @@ app.get('/api-docs.json', (req, res) => res.json(swaggerSpec)); // raw spec
 // ---------- Routes ----------
 app.get("/api/health", (req, res) => res.json({ status: "ok" }));
 app.use("/api/auth", require("./routes/authRoutes"));
+app.use("/api/demo-requests", require("./routes/demoRoutes"));
 
 // ---------- 404 handler ----------
 app.use((req, res) => {

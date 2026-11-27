@@ -1,4 +1,5 @@
 const port = process.env.PORT || 5000;
+const demoDocs = require("./demoDocs");
 
 const signupBody = {
   required: true,
@@ -74,8 +75,12 @@ const swaggerSpec = {
     // Add your deployed URL here when you have one:
     // { url: 'https://api.cleanflow.com', description: 'Production' },
   ],
-  tags: [{ name: "Auth", description: "Sign-up and authentication" }],
+  tags: [
+    { name: "Auth", description: "Sign-up and authentication" },
+    { name: "Demo Requests", description: "Book a demo form" },
+  ],
   paths: {
+    ...demoDocs.paths,
     "/api/health": {
       get: {
         tags: ["Health"],
@@ -125,6 +130,7 @@ const swaggerSpec = {
       bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
     },
     schemas: {
+      ...demoDocs.schemas,
       SignupRequest: {
         type: "object",
         required: ["name", "email", "phone", "password"],
