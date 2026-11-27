@@ -1,0 +1,74 @@
+// User-submitted text is escaped before going into HTML so nobody can inject markup or links into your emails.
+const escapeHtml = (value = "") =>
+  String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+// Strip line breaks so user input can never break a subject line
+const oneLine = (value = "") =>
+  String(value)
+    .replace(/[\r\n]+/g, " ")
+    .trim();
+
+const layout = (title, body) => `
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#1f2d52;">
+  <div style="background:#1f2d52;color:#ffffff;padding:16px 24px;border-radius:8px 8px 0 0;">
+    <strong style="font-size:18px;">CleanFlow Africa</strong>
+  </div>
+  <div style="border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;">
+    <h2 style="margin-top:0;">${title}</h2>
+    ${body}
+  </div>
+</div>`;
+
+const row = (label, value) =>
+  value || value === 0
+    ? `<tr>
+         <td style="padding:6px 12px 6px 0;color:#6b7280;vertical-align:top;">${label}</td>
+         <td style="padding:6px 0;"><strong>${escapeHtml(value)}</strong></td>
+       </tr>`
+    : "";
+
+// Sent to your sales team
+exports.demoNotificationEmail = (demo) => ({
+  subject: `New demo request: ${oneLine(demo.businessName || demo.name)}`,
+  html: layout(
+    "New demo request",
+    `<table style="border-collapse:collapse;width:100%;">
+       ${row("Name", demo.name)}
+       ${row("Email", demo.email)}
+       ${row("Phone", demo.phone)}
+       ${row("Business", demo.businessName)}
+       ${row("Business type", demo.businessType)}
+       ${row("Branches", demo.numberOfBranches)}
+       ${row("Monthly jobs", demo.monthlyJobs)}
+     </table>
+     ${
+       demo.message
+         ? `<p style="margin-bottom:4px;color:#6b7280;">Message</p>
+            <p style="margin-top:0;white-space:pre-wrap;">${escapeHtml(demo.message)}</p>`
+         : ""
+     }
+     <p style="color:#6b7280;font-size:13px;">Reply to this email to reach ${escapeHtml(demo.name)} directly.</p>`,
+  ),
+});
+
+// Sent to the person who filled in the form
+exports.demoConfirmationEmail = (demo) => ({
+  subject: "We received your demo request",
+  html: layout(
+    `Thanks, ${escapeHtml(demo.name)}!`,
+    `<p>We have received your request for a CleanFlow Africa demo and our team will contact you shortly to arrange a personalised walkthrough.</p>
+     <p>Here is what you sent us:</p>
+     <table style="border-collapse:collapse;width:100%;">
+       ${row("Business", demo.businessName)}
+       ${row("Business type", demo.businessType)}
+       ${row("Branches", demo.numberOfBranches)}
+       ${row("Monthly jobs", demo.monthlyJobs)}
+     </table>
+     <p style="color:#6b7280;font-size:13px;">If you did not make this request, you can ignore this email.</p>`,
+  ),
+});
