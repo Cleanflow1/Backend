@@ -36,3 +36,24 @@ exports.handleValidation = (req, res, next) => {
   }
   next();
 };
+
+// POST /api/auth/verify-email
+exports.verifyEmailRules = [
+  body("token")
+    .isString()
+    .withMessage("Verification token is required")
+    .trim()
+    .isLength({ min: 64, max: 64 })
+    .withMessage("Verification link is invalid")
+    .isHexadecimal()
+    .withMessage("Verification link is invalid"),
+];
+
+// POST /api/auth/resend-verification
+exports.resendVerificationRules = [
+  body("email")
+    .trim()
+    .toLowerCase()
+    .isEmail()
+    .withMessage("Valid email is required"),
+];

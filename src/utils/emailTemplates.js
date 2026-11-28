@@ -72,3 +72,17 @@ exports.demoConfirmationEmail = (demo) => ({
      <p style="color:#6b7280;font-size:13px;">If you did not make this request, you can ignore this email.</p>`,
   ),
 });
+
+// Sent after email/password sign-up
+exports.verifyEmailEmail = ({ name, link }) => ({
+  subject: "Verify your email for CleanFlow Africa",
+  html: layout(
+    name ? `Welcome, ${escapeHtml(name)}!` : "Verify your email",
+    `<p>Thanks for signing up. Please confirm your email address to activate your account.</p>
+     <p style="margin:24px 0;">
+       <a href="${escapeHtml(link)}" style="background:#1f2d52;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;display:inline-block;">Verify email</a>
+     </p>
+     <p style="color:#6b7280;font-size:13px;">This link expires in 24 hours. If the button doesn't work, paste this address into your browser:<br>${escapeHtml(link)}</p>
+     <p style="color:#6b7280;font-size:13px;">If you didn't create an account, you can ignore this email.</p>`,
+  ),
+});
