@@ -32,8 +32,7 @@ exports.signupRules = [
 exports.verifyEmailRules = [
   emailRule(),
   body("otp")
-    .toString() // accepts 123456 sent as a number as well as "123456"
-    .trim()
+    .customSanitizer((value) => String(value ?? "").trim()) // accepts 123456 sent as a number as well as "123456"
     .matches(/^\d{6}$/)
     .withMessage("Verification code must be 6 digits"),
 ];
