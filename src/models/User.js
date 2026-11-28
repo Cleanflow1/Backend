@@ -1,8 +1,5 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
-const crypto = require("crypto");
-
-const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000; // verification links last 24 hours
 
 const userSchema = new mongoose.Schema(
   {
@@ -30,13 +27,14 @@ const userSchema = new mongoose.Schema(
 
     authProvider: { type: String, enum: ["local", "google"], default: "local" },
     googleId: { type: String, unique: true, sparse: true },
-    // Becomes true for Google sign-ups. Email/password users stay false until email verification is built.
+    // True for Google sign-ups. Email/password users become true after entering the emailed code.
     emailVerified: { type: Boolean, default: false },
     avatar: String,
 
-    // Only a SHA-256 hash of the emailed token is stored, so a database leak can't be used to verify accounts
-    emailVerificationToken: { type: String, select: false },
-    emailVerificationExpires: { type: Date, select: false },
+    // Email verification code. Only a keyed hash of the code is stored, never the code itself.
+    emailOtpHash: { type: String, select: false },
+    emailOtpExpires: { type: Date, select: false },
+    emailOtpAttempts: { type: Number, default: 0, select: false },
 
     role: {
       type: String,
@@ -66,26 +64,12 @@ userSchema.methods.comparePassword = function (candidate) {
 userSchema.set("toJSON", {
   transform: (_doc, ret) => {
     delete ret.password;
-    delete ret.emailVerificationToken;
-    delete ret.emailVerificationExpires;
+    delete ret.emailOtpHash;
+    delete ret.emailOtpExpires;
+    delete ret.emailOtpAttempts;
     delete ret.__v;
     return ret;
   },
 });
 
-// Creates a one-time token. Returns the raw token (to email) and stores only its hash on the user.
-// The caller must save the user afterwards.
-userSchema.methods.createEmailVerificationToken = function () {
-  const token = crypto.randomBytes(32).toString("hex");
-  this.emailVerificationToken = crypto
-    .createHash("sha256")
-    .update(token)
-    .digest("hex");
-  this.emailVerificationExpires = new Date(
-    Date.now() + EMAIL_VERIFICATION_TTL_MS,
-  );
-  return token;
-};
-
 module.exports = mongoose.model("User", userSchema);
-module.exports.EMAIL_VERIFICATION_TTL_MS = EMAIL_VERIFICATION_TTL_MS;

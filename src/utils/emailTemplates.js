@@ -73,16 +73,16 @@ exports.demoConfirmationEmail = (demo) => ({
   ),
 });
 
-// Sent after email/password sign-up
-exports.verifyEmailEmail = ({ name, link }) => ({
-  subject: "Verify your email for CleanFlow Africa",
+// Sent after email/password sign-up and when a new code is requested
+exports.otpEmail = ({ name, otp, minutes }) => ({
+  subject: "Your CleanFlow Africa verification code",
   html: layout(
-    name ? `Welcome, ${escapeHtml(name)}!` : "Verify your email",
-    `<p>Thanks for signing up. Please confirm your email address to activate your account.</p>
-     <p style="margin:24px 0;">
-       <a href="${escapeHtml(link)}" style="background:#1f2d52;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;display:inline-block;">Verify email</a>
+    name ? `Hi ${escapeHtml(name)}, verify your email` : "Verify your email",
+    `<p>Enter this code in the app to confirm your email address:</p>
+     <p style="margin:24px 0;text-align:center;">
+       <span style="display:inline-block;background:#f3f4f6;border-radius:8px;padding:14px 28px;font-size:32px;font-weight:bold;letter-spacing:10px;color:#1f2d52;">${escapeHtml(otp)}</span>
      </p>
-     <p style="color:#6b7280;font-size:13px;">This link expires in 24 hours. If the button doesn't work, paste this address into your browser:<br>${escapeHtml(link)}</p>
+     <p style="color:#6b7280;font-size:13px;">This code expires in ${escapeHtml(minutes)} minutes. Never share it with anyone, including people who claim to be from CleanFlow.</p>
      <p style="color:#6b7280;font-size:13px;">If you didn't create an account, you can ignore this email.</p>`,
   ),
 });

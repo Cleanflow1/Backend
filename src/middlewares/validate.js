@@ -1,12 +1,15 @@
 const { body, validationResult } = require("express-validator");
 
-// Matches the sign-up form: Email, Password, Confirm Password
-exports.signupRules = [
+const emailRule = () =>
   body("email")
     .trim()
     .toLowerCase()
     .isEmail()
-    .withMessage("Valid email is required"),
+    .withMessage("Valid email is required");
+
+// Matches the sign-up form: Email, Password, Confirm Password
+exports.signupRules = [
+  emailRule(),
 
   body("password")
     .isString()
@@ -25,6 +28,19 @@ exports.signupRules = [
     .withMessage("Passwords do not match"),
 ];
 
+// POST /api/auth/verify-email
+exports.verifyEmailRules = [
+  emailRule(),
+  body("otp")
+    .toString() // accepts 123456 sent as a number as well as "123456"
+    .trim()
+    .matches(/^\d{6}$/)
+    .withMessage("Verification code must be 6 digits"),
+];
+
+// POST /api/auth/resend-verification
+exports.resendVerificationRules = [emailRule()];
+
 // Shared by every route that uses express-validator
 exports.handleValidation = (req, res, next) => {
   const errors = validationResult(req);
@@ -36,24 +52,3 @@ exports.handleValidation = (req, res, next) => {
   }
   next();
 };
-
-// POST /api/auth/verify-email
-exports.verifyEmailRules = [
-  body("token")
-    .isString()
-    .withMessage("Verification token is required")
-    .trim()
-    .isLength({ min: 64, max: 64 })
-    .withMessage("Verification link is invalid")
-    .isHexadecimal()
-    .withMessage("Verification link is invalid"),
-];
-
-// POST /api/auth/resend-verification
-exports.resendVerificationRules = [
-  body("email")
-    .trim()
-    .toLowerCase()
-    .isEmail()
-    .withMessage("Valid email is required"),
-];

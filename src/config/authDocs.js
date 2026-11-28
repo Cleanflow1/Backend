@@ -35,8 +35,7 @@ const paths = {
       summary: "Create an account with email and password",
       description:
         'Backs the "Create account" button. **No token is returned.** The user must verify their email first: ' +
-        "a link is emailed to them, and it opens the frontend at `/verify-email?token=...`, which calls " +
-        "`POST /api/auth/verify-email`.\n\n" +
+        "a 6-digit code is emailed to them, and the frontend sends it to `POST /api/auth/verify-email`.\n\n" +
         "Role and status are set by the server and cannot be sent by the client.",
       requestBody: {
         required: true,
@@ -54,7 +53,7 @@ const paths = {
               schema: { $ref: "#/components/schemas/SignupResponse" },
               example: {
                 message:
-                  "Account created. Check your email for a link to verify your account.",
+                  "Account created. We sent a 6-digit verification code to your email.",
                 user: exampleUser,
               },
             },
@@ -75,11 +74,11 @@ const paths = {
   "/api/auth/verify-email": {
     post: {
       tags: ["Auth"],
-      summary: "Verify an email address",
+      summary: "Verify an email address with the 6-digit code",
       description:
-        "Called by the frontend `/verify-email` page with the `token` from the link in the email. " +
-        "On success the account is marked verified and a JWT is returned, so the user is signed in straight away. " +
-        "Tokens are single-use and expire after 24 hours.\n\n" +
+        'Called from the "Verify your email" screen with the code emailed after sign-up. ' +
+        "On success the account is marked verified and a JWT is returned, so the user is signed in straight away.\n\n" +
+        "Codes are single-use and expire after 10 minutes. After 5 wrong guesses the code is cancelled and a new one must be requested.\n\n" +
         "Send the JWT on protected routes as `Authorization: Bearer <token>`.",
       requestBody: {
         required: true,
@@ -103,10 +102,27 @@ const paths = {
             },
           },
         },
-        400: errorResponse("Link invalid, already used, or expired", {
-          message:
-            "This verification link is invalid or has expired. Please request a new one.",
-        }),
+        400: {
+          description: "Validation failed, wrong code, or code expired",
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/Error" },
+              examples: {
+                wrongCode: {
+                  summary: "Wrong code",
+                  value: { message: "Incorrect code. 4 attempts left." },
+                },
+                expired: {
+                  summary: "Expired, used, or too many attempts",
+                  value: {
+                    message:
+                      "This code is invalid or has expired. Please request a new one.",
+                  },
+                },
+              },
+            },
+          },
+        },
         403: errorResponse("Account suspended", {
           message: "Your account has been suspended",
         }),
@@ -120,7 +136,7 @@ const paths = {
       summary: "Send a new verification email",
       description:
         "Always answers `200` with the same message, whether or not the email exists, so it cannot be used to find out who has an account. " +
-        "A new link is only sent if the account exists, is unverified, and the last link was sent more than a minute ago.",
+        "A new code is only sent if the account exists, is unverified, and the last code was sent more than a minute ago. Sending a new code cancels the old one.",
       requestBody: {
         required: true,
         content: {
@@ -137,7 +153,7 @@ const paths = {
               schema: { $ref: "#/components/schemas/MessageResponse" },
               example: {
                 message:
-                  "If that email is waiting for verification, a new link has been sent.",
+                  "If that email is waiting for verification, a new code has been sent.",
               },
             },
           },
@@ -222,14 +238,14 @@ const schemas = {
   },
   VerifyEmailRequest: {
     type: "object",
-    required: ["token"],
+    required: ["email", "otp"],
     properties: {
-      token: {
+      email: { type: "string", format: "email", example: "jane@test.com" },
+      otp: {
         type: "string",
-        description:
-          "The 64-character token from the `?token=` part of the emailed link",
-        example:
-          "a3f1c9d2e47b58a06f1d3c2b9e8a7d6c5b4a39281706f5e4d3c2b1a0f9e8d7c6",
+        pattern: "^[0-9]{6}$",
+        description: "The 6-digit code from the email",
+        example: "482915",
       },
     },
   },

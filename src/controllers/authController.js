@@ -1,43 +1,44 @@
-const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const { OAuth2Client } = require("google-auth-library");
 const User = require("../models/User");
-const { EMAIL_VERIFICATION_TTL_MS } = require("../models/User");
 const { sendEmail } = require("../utils/mailer");
-const { verifyEmailEmail } = require("../utils/emailTemplates");
+const { otpEmail } = require("../utils/emailTemplates");
+const {
+  OTP_TTL_MS,
+  MAX_OTP_ATTEMPTS,
+  RESEND_COOLDOWN_MS,
+  generateOtp,
+  hashOtp,
+  safeEqual,
+} = require("../utils/otp");
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
-
-const RESEND_COOLDOWN_MS = 60 * 1000; // at most one verification email per minute per account
 
 const signToken = (user) =>
   jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRES_IN || "7d",
   });
 
-// Where the emailed link points. FRONTEND_URL wins; otherwise the first CLIENT_URL entry.
-const frontendUrl = () =>
-  (
-    process.env.FRONTEND_URL ||
-    (process.env.CLIENT_URL || "http://localhost:5173").split(",")[0]
-  )
-    .trim()
-    .replace(/\/$/, "");
+// Saves a fresh code on the user (replacing any older one) and emails it. A failed email is logged,
+// never thrown, because the account is already saved and the user can ask for another code.
+const issueOtp = async (user) => {
+  const otp = generateOtp();
 
-// Saves a fresh token on the user and emails the link. A failed email is logged, never thrown,
-// because the account is already saved and the user can ask for another link.
-const issueVerification = async (user) => {
-  const token = user.createEmailVerificationToken();
+  user.emailOtpHash = hashOtp(user.email, otp);
+  user.emailOtpExpires = new Date(Date.now() + OTP_TTL_MS);
+  user.emailOtpAttempts = 0;
   await user.save();
 
-  const link = `${frontendUrl()}/verify-email?token=${token}`;
-
-  // Local development without Brevo configured: print the link so you can still test the flow
+  // Local development without Brevo configured: print the code so you can still test the flow
   if (!process.env.BREVO_API_KEY) {
-    console.log(`[dev] Verification link for ${user.email}: ${link}`);
+    console.log(`[dev] Verification code for ${user.email}: ${otp}`);
   }
 
-  const { subject, html } = verifyEmailEmail({ name: user.name, link });
+  const { subject, html } = otpEmail({
+    name: user.name,
+    otp,
+    minutes: OTP_TTL_MS / 60000,
+  });
   sendEmail({ to: user.email, subject, html }).catch((err) =>
     console.error("Verification email failed:", err.message),
   );
@@ -54,17 +55,17 @@ exports.signup = async (req, res) => {
       const message =
         existing.authProvider === "google"
           ? 'This email is registered with Google. Please use "Continue with Google".'
-          : "Email already registered. If you have not verified it yet, request a new verification email.";
+          : "Email already registered. If you have not verified it yet, request a new verification code.";
       return res.status(409).json({ message });
     }
 
     const user = new User({ email, password, authProvider: "local" });
-    await issueVerification(user);
+    await issueOtp(user);
 
     // No token yet: the user must verify their email first
     res.status(201).json({
       message:
-        "Account created. Check your email for a link to verify your account.",
+        "Account created. We sent a 6-digit verification code to your email.",
       user,
     });
   } catch (err) {
@@ -80,23 +81,40 @@ exports.signup = async (req, res) => {
   }
 };
 
-// POST /api/auth/verify-email  { token }
+// POST /api/auth/verify-email  { email, otp }
 exports.verifyEmail = async (req, res) => {
   try {
-    const hashed = crypto
-      .createHash("sha256")
-      .update(req.body.token)
-      .digest("hex");
+    const { email, otp } = req.body;
 
-    const user = await User.findOne({
-      emailVerificationToken: hashed,
-      emailVerificationExpires: { $gt: new Date() },
-    }).select("+emailVerificationToken +emailVerificationExpires");
+    // The attempt counter goes up BEFORE the code is checked, in one atomic database step. That way
+    // parallel requests can't squeeze in extra guesses, and only MAX_OTP_ATTEMPTS guesses are ever possible.
+    const user = await User.findOneAndUpdate(
+      {
+        email,
+        authProvider: "local",
+        emailVerified: false,
+        emailOtpExpires: { $gt: new Date() },
+        emailOtpAttempts: { $lt: MAX_OTP_ATTEMPTS },
+      },
+      { $inc: { emailOtpAttempts: 1 } },
+      { new: true },
+    ).select("+emailOtpHash +emailOtpExpires +emailOtpAttempts");
 
-    if (!user) {
+    // Unknown email, already verified, expired, or out of attempts: one message for all of them
+    if (!user || !user.emailOtpHash) {
       return res.status(400).json({
         message:
-          "This verification link is invalid or has expired. Please request a new one.",
+          "This code is invalid or has expired. Please request a new one.",
+      });
+    }
+
+    if (!safeEqual(hashOtp(email, otp), user.emailOtpHash)) {
+      const left = MAX_OTP_ATTEMPTS - user.emailOtpAttempts;
+      return res.status(400).json({
+        message:
+          left > 0
+            ? `Incorrect code. ${left} attempt${left === 1 ? "" : "s"} left.`
+            : "Too many incorrect attempts. Please request a new code.",
       });
     }
 
@@ -107,8 +125,9 @@ exports.verifyEmail = async (req, res) => {
     }
 
     user.emailVerified = true;
-    user.emailVerificationToken = undefined; // single use
-    user.emailVerificationExpires = undefined;
+    user.emailOtpHash = undefined; // single use
+    user.emailOtpExpires = undefined;
+    user.emailOtpAttempts = undefined;
     await user.save();
 
     res.json({
@@ -126,23 +145,23 @@ exports.verifyEmail = async (req, res) => {
 exports.resendVerification = async (req, res) => {
   try {
     const user = await User.findOne({ email: req.body.email }).select(
-      "+emailVerificationExpires",
+      "+emailOtpExpires",
     );
 
     if (user && user.authProvider === "local" && !user.emailVerified) {
-      // The expiry date tells us when the last link was sent
-      const lastSent = user.emailVerificationExpires
-        ? user.emailVerificationExpires.getTime() - EMAIL_VERIFICATION_TTL_MS
+      // The expiry time tells us when the last code was sent
+      const lastSent = user.emailOtpExpires
+        ? user.emailOtpExpires.getTime() - OTP_TTL_MS
         : 0;
       if (Date.now() - lastSent >= RESEND_COOLDOWN_MS) {
-        await issueVerification(user);
+        await issueOtp(user);
       }
     }
 
     // Same answer whether or not the email exists, so this can't be used to discover who has an account
     res.json({
       message:
-        "If that email is waiting for verification, a new link has been sent.",
+        "If that email is waiting for verification, a new code has been sent.",
     });
   } catch (err) {
     console.error(err);
@@ -203,8 +222,9 @@ exports.googleAuth = async (req, res) => {
         const wasVerified = user.emailVerified;
         user.googleId = sub;
         user.emailVerified = true;
-        user.emailVerificationToken = undefined;
-        user.emailVerificationExpires = undefined;
+        user.emailOtpHash = undefined;
+        user.emailOtpExpires = undefined;
+        user.emailOtpAttempts = undefined;
         if (!user.name) user.name = name;
         if (!user.avatar) user.avatar = picture;
         if (!wasVerified) {
