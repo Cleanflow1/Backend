@@ -36,6 +36,10 @@ const userSchema = new mongoose.Schema(
     emailOtpExpires: { type: Date, select: false },
     emailOtpAttempts: { type: Number, default: 0, select: false },
 
+    // Brute-force protection for password logins
+    failedLoginAttempts: { type: Number, default: 0, select: false },
+    lockUntil: { type: Date, select: false },
+
     role: {
       type: String,
       enum: ["customer", "cleaner", "admin"],
@@ -67,6 +71,8 @@ userSchema.set("toJSON", {
     delete ret.emailOtpHash;
     delete ret.emailOtpExpires;
     delete ret.emailOtpAttempts;
+    delete ret.failedLoginAttempts;
+    delete ret.lockUntil;
     delete ret.__v;
     return ret;
   },

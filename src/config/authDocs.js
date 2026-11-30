@@ -163,6 +163,132 @@ const paths = {
       },
     },
   },
+  "/api/auth/login": {
+    post: {
+      tags: ["Auth"],
+      summary: "Log in with email and password",
+      description:
+        'Backs the "Log in" button. Returns a JWT on success. Send it on protected routes as `Authorization: Bearer <token>`.\n\n' +
+        "The frontend should react to the `code` field on `403`/`401`/`429` responses:\n\n" +
+        "- `EMAIL_NOT_VERIFIED`: send the user to the code screen (a fresh code is emailed automatically if the last one is over a minute old)\n" +
+        "- `USE_GOOGLE`: the account has no password, so show the Google button\n" +
+        "- `ACCOUNT_LOCKED`: 5 wrong passwords lock the account for 15 minutes\n" +
+        "- `ACCOUNT_SUSPENDED` / `ACCOUNT_PENDING`: show the message\n\n" +
+        "A wrong password and an unknown email give the identical `401` answer.",
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/LoginRequest" },
+          },
+        },
+      },
+      responses: {
+        200: {
+          description: "Logged in",
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/AuthResponse" },
+              example: {
+                message: "Logged in successfully",
+                token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+                user: { ...exampleUser, emailVerified: true },
+              },
+            },
+          },
+        },
+        400: validationResponse,
+        401: {
+          description: "Wrong credentials, or a Google-only account",
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/Error" },
+              examples: {
+                invalid: {
+                  summary: "Wrong email or password",
+                  value: { message: "Invalid email or password" },
+                },
+                google: {
+                  summary: "Account uses Google",
+                  value: {
+                    message:
+                      'This account uses Google sign-in. Please use "Continue with Google".',
+                    code: "USE_GOOGLE",
+                  },
+                },
+              },
+            },
+          },
+        },
+        403: {
+          description: "Correct password, but the account cannot sign in yet",
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/Error" },
+              examples: {
+                unverified: {
+                  summary: "Email not verified",
+                  value: {
+                    message:
+                      "Please verify your email to continue. Enter the code we emailed you, or request a new one.",
+                    code: "EMAIL_NOT_VERIFIED",
+                    email: "jane@test.com",
+                  },
+                },
+                suspended: {
+                  summary: "Suspended",
+                  value: {
+                    message: "Your account has been suspended",
+                    code: "ACCOUNT_SUSPENDED",
+                  },
+                },
+                pending: {
+                  summary: "Awaiting approval",
+                  value: {
+                    message: "Your account is awaiting approval",
+                    code: "ACCOUNT_PENDING",
+                  },
+                },
+              },
+            },
+          },
+        },
+        429: errorResponse("Too many failed attempts", {
+          message: "Too many failed attempts. Try again in 15 minutes.",
+          code: "ACCOUNT_LOCKED",
+        }),
+        500: errorResponse("Server error", { message: "Server error" }),
+      },
+    },
+  },
+  "/api/auth/me": {
+    get: {
+      tags: ["Auth"],
+      summary: "Get the signed-in user",
+      description:
+        "Use this when the app loads to restore a session from a saved token. Click **Authorize** at the top of this page and paste the JWT to try it here.",
+      security: [{ bearerAuth: [] }],
+      responses: {
+        200: {
+          description: "The current user",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: { user: { $ref: "#/components/schemas/User" } },
+              },
+            },
+          },
+        },
+        401: errorResponse(
+          "Missing, invalid or expired token, or the account is no longer active",
+          {
+            message: "Invalid or expired token",
+          },
+        ),
+      },
+    },
+  },
   "/api/auth/google": {
     post: {
       tags: ["Auth"],
@@ -254,6 +380,14 @@ const schemas = {
     required: ["email"],
     properties: {
       email: { type: "string", format: "email", example: "jane@test.com" },
+    },
+  },
+  LoginRequest: {
+    type: "object",
+    required: ["email", "password"],
+    properties: {
+      email: { type: "string", format: "email", example: "jane@test.com" },
+      password: { type: "string", format: "password", example: "password123" },
     },
   },
   GoogleAuthRequest: {

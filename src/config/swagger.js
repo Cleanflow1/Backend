@@ -18,7 +18,7 @@ const swaggerSpec = {
       url: "https://cleanflow-backend-qxpz.onrender.com",
       description: "Production (Render)",
     },
-    { url: "http://localhost:5000", description: "Local development" },
+    { url: `http://localhost:${port}`, description: "Local development" },
   ],
   tags: [
     { name: "Auth", description: "Sign-up and authentication" },
@@ -66,7 +66,15 @@ const swaggerSpec = {
       },
       Error: {
         type: "object",
-        properties: { message: { type: "string" } },
+        properties: {
+          message: { type: "string" },
+          code: {
+            type: "string",
+            description:
+              "Optional machine-readable reason the frontend can act on",
+            example: "EMAIL_NOT_VERIFIED",
+          },
+        },
       },
       ValidationError: {
         type: "object",

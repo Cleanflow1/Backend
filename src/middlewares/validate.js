@@ -40,6 +40,18 @@ exports.verifyEmailRules = [
 // POST /api/auth/resend-verification
 exports.resendVerificationRules = [emailRule()];
 
+// POST /api/auth/login (no strength rules here: those only apply when choosing a password)
+exports.loginRules = [
+  emailRule(),
+  body("password")
+    .isString()
+    .withMessage("Password is required")
+    .notEmpty()
+    .withMessage("Password is required")
+    .isLength({ max: 200 })
+    .withMessage("Password is too long"),
+];
+
 // Shared by every route that uses express-validator
 exports.handleValidation = (req, res, next) => {
   const errors = validationResult(req);
