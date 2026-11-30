@@ -8,9 +8,16 @@ const swaggerSpec = require("./config/swagger");
 const app = express();
 
 // ---------- Middleware ----------
+const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:3000")
+  .split(",")
+  .map((o) => o.trim());
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || "http://localhost:3000", // your React app
+    origin: (origin, cb) => {
+      // no origin = curl, Postman, Swagger (same-origin); otherwise it must be in the list
+      cb(null, !origin || allowedOrigins.includes(origin));
+    },
     credentials: true,
   }),
 );
