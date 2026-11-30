@@ -40,11 +40,14 @@ const userSchema = new mongoose.Schema(
     failedLoginAttempts: { type: Number, default: 0, select: false },
     lockUntil: { type: Date, select: false },
 
+    // 'owner' is a business owner; accounts become one when they complete onboarding
     role: {
       type: String,
-      enum: ["customer", "cleaner", "admin"],
+      enum: ["customer", "cleaner", "owner", "admin"],
       default: "customer",
     },
+    // False until the business onboarding wizard is finished. The frontend redirects to /onboarding while false.
+    onboarded: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ["active", "pending", "suspended"],

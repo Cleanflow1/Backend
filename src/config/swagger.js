@@ -1,5 +1,6 @@
 const authDocs = require("./authDocs");
 const demoDocs = require("./demoDocs");
+const businessDocs = require("./businessDocs");
 
 const port = process.env.PORT || 5000;
 
@@ -23,6 +24,8 @@ const swaggerSpec = {
   tags: [
     { name: "Auth", description: "Sign-up and authentication" },
     { name: "Demo Requests", description: "Book a demo form" },
+    { name: "Business", description: "Business onboarding and profile" },
+    { name: "Uploads", description: "Image upload signatures" },
     { name: "Health", description: "Service status" },
   ],
   paths: {
@@ -40,6 +43,7 @@ const swaggerSpec = {
     },
     ...authDocs.paths,
     ...demoDocs.paths,
+    ...businessDocs.paths,
   },
   components: {
     securitySchemes: {
@@ -48,6 +52,7 @@ const swaggerSpec = {
     schemas: {
       ...authDocs.schemas,
       ...demoDocs.schemas,
+      ...businessDocs.schemas,
       User: {
         type: "object",
         properties: {
@@ -58,7 +63,14 @@ const swaggerSpec = {
           avatar: { type: "string" },
           authProvider: { type: "string", enum: ["local", "google"] },
           emailVerified: { type: "boolean" },
-          role: { type: "string", enum: ["customer", "cleaner", "admin"] },
+          onboarded: {
+            type: "boolean",
+            description: "False until business onboarding is finished",
+          },
+          role: {
+            type: "string",
+            enum: ["customer", "cleaner", "owner", "admin"],
+          },
           status: { type: "string", enum: ["active", "pending", "suspended"] },
           createdAt: { type: "string", format: "date-time" },
           updatedAt: { type: "string", format: "date-time" },

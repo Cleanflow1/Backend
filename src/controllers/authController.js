@@ -1,7 +1,7 @@
-const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const { OAuth2Client } = require("google-auth-library");
 const User = require("../models/User");
+const { signToken } = require("../utils/token");
 const { sendEmail } = require("../utils/mailer");
 const { otpEmail } = require("../utils/emailTemplates");
 const {
@@ -14,11 +14,6 @@ const {
 } = require("../utils/otp");
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
-
-const signToken = (user) =>
-  jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || "7d",
-  });
 
 // Saves a fresh code on the user (replacing any older one) and emails it. A failed email is logged,
 // never thrown, because the account is already saved and the user can ask for another code.

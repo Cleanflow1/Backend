@@ -24,8 +24,8 @@ exports.demoRequestRules = [
 
   body("phone")
     .optional({ values: "falsy" })
-    .trim()
-    .matches(/^\+?[0-9\s-]{7,15}$/)
+    .customSanitizer((value) => String(value ?? "").replace(/[\s\-().]/g, ""))
+    .matches(/^\+?\d{7,15}$/)
     .withMessage("Valid phone number is required"),
 
   body("businessType")

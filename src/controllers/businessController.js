@@ -1,0 +1,74 @@
+const Business = require("../models/Business");
+const { signToken } = require("../utils/token");
+
+// POST /api/business/onboarding  (protected)
+// Creates the owner's business profile, or updates it if they submit again (safe to retry).
+exports.completeOnboarding = async (req, res) => {
+  try {
+    const b = req.body;
+
+    // Only these fields are read, so clients can't set `owner` or anything else
+    const data = {
+      name: b.name,
+      tagline: b.tagline || "",
+      phone: b.phone,
+      email: b.email || "",
+      address: b.address || "",
+      location: b.location || "",
+      logoUrl: b.logoUrl || "",
+      businessTypes: [...new Set(b.businessTypes)], // remove duplicates
+    };
+
+    const business = await Business.findOneAndUpdate(
+      { owner: req.user._id },
+      { $set: data },
+      {
+        new: true,
+        upsert: true,
+        runValidators: true,
+        setDefaultsOnInsert: true,
+      },
+    );
+
+    const user = req.user;
+    user.onboarded = true;
+    if (user.role === "customer") user.role = "owner"; // admins keep their role
+    await user.save();
+
+    res.json({
+      message: "Onboarding complete",
+      business,
+      user,
+      token: signToken(user), // new token, because the role may have changed
+    });
+  } catch (err) {
+    if (err.code === 11000) {
+      return res
+        .status(409)
+        .json({
+          message: "Your business is already being set up, please retry",
+        });
+    }
+    if (err.name === "ValidationError") {
+      return res.status(400).json({ message: err.message });
+    }
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+// GET /api/business/me  (protected)
+exports.getMyBusiness = async (req, res) => {
+  try {
+    const business = await Business.findOne({ owner: req.user._id });
+    if (!business) {
+      return res
+        .status(404)
+        .json({ message: "No business profile yet", code: "NOT_ONBOARDED" });
+    }
+    res.json({ business });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+};
