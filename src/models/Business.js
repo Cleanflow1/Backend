@@ -20,6 +20,8 @@ const businessSchema = new mongoose.Schema(
     logoUrl: { type: String, trim: true, default: "" },
     // Used by the dashboard to decide what "today" means
     timezone: { type: String, default: "Africa/Lagos" },
+    // VAT percentage added to orders (Nigeria's standard rate is 7.5)
+    taxRate: { type: Number, default: 7.5, min: 0, max: 100 },
 
     businessTypes: {
       type: [{ type: String, enum: BUSINESS_TYPES }],
