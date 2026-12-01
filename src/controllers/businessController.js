@@ -1,4 +1,5 @@
 const Business = require("../models/Business");
+const Branch = require("../models/Branch");
 const { signToken } = require("../utils/token");
 
 // POST /api/business/onboarding  (protected)
@@ -30,6 +31,19 @@ exports.completeOnboarding = async (req, res) => {
       },
     );
 
+    // Every business needs at least one branch for orders and jobs to belong to. Create the main one from the
+    // address given in onboarding, unless it already exists (onboarding can be submitted more than once).
+    const hasBranch = await Branch.exists({ business: business._id });
+    if (!hasBranch) {
+      await Branch.create({
+        business: business._id,
+        name: business.location || "Main Branch",
+        address: business.address,
+        phone: business.phone,
+        isDefault: true,
+      });
+    }
+
     const user = req.user;
     user.onboarded = true;
     if (user.role === "customer") user.role = "owner"; // admins keep their role
@@ -43,11 +57,9 @@ exports.completeOnboarding = async (req, res) => {
     });
   } catch (err) {
     if (err.code === 11000) {
-      return res
-        .status(409)
-        .json({
-          message: "Your business is already being set up, please retry",
-        });
+      return res.status(409).json({
+        message: "Your business is already being set up, please retry",
+      });
     }
     if (err.name === "ValidationError") {
       return res.status(400).json({ message: err.message });

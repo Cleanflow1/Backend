@@ -35,6 +35,7 @@ app.use("/api/demo-requests", require("./routes/demoRoutes"));
 app.use("/api/auth", require("./routes/authRoutes"));
 app.use("/api/business", require("./routes/businessRoutes"));
 app.use("/api/uploads", require("./routes/uploadRoutes"));
+app.use("/api/branches", require("./routes/branchRoutes"));
 
 // ---------- 404 handler ----------
 app.use((req, res) => {

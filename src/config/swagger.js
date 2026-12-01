@@ -1,6 +1,7 @@
 const authDocs = require("./authDocs");
 const demoDocs = require("./demoDocs");
 const businessDocs = require("./businessDocs");
+const branchDocs = require("./branchDocs");
 
 const port = process.env.PORT || 5000;
 
@@ -26,6 +27,7 @@ const swaggerSpec = {
     { name: "Demo Requests", description: "Book a demo form" },
     { name: "Business", description: "Business onboarding and profile" },
     { name: "Uploads", description: "Image upload signatures" },
+    { name: "Branches", description: "Business locations" },
     { name: "Health", description: "Service status" },
   ],
   paths: {
@@ -44,6 +46,7 @@ const swaggerSpec = {
     ...authDocs.paths,
     ...demoDocs.paths,
     ...businessDocs.paths,
+    ...branchDocs.paths,
   },
   components: {
     securitySchemes: {
@@ -53,6 +56,7 @@ const swaggerSpec = {
       ...authDocs.schemas,
       ...demoDocs.schemas,
       ...businessDocs.schemas,
+      ...branchDocs.schemas,
       User: {
         type: "object",
         properties: {

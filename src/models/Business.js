@@ -18,6 +18,8 @@ const businessSchema = new mongoose.Schema(
     address: { type: String, trim: true, maxlength: 200, default: "" },
     location: { type: String, trim: true, maxlength: 100, default: "" },
     logoUrl: { type: String, trim: true, default: "" },
+    // Used by the dashboard to decide what "today" means
+    timezone: { type: String, default: "Africa/Lagos" },
 
     businessTypes: {
       type: [{ type: String, enum: BUSINESS_TYPES }],
