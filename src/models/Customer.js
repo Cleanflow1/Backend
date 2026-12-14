@@ -10,7 +10,7 @@ const customerSchema = new mongoose.Schema(
       required: true,
     },
     name: { type: String, required: true, trim: true, maxlength: 100 },
-    phone: { type: String, trim: true, default: "" },
+    phone: { type: String, required: true, trim: true, default: "" },
     email: { type: String, trim: true, lowercase: true, default: "" },
     address: { type: String, trim: true, maxlength: 200, default: "" },
     notes: { type: String, trim: true, maxlength: 500, default: "" },
