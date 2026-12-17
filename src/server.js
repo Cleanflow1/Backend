@@ -37,6 +37,7 @@ app.use("/api/business", require("./routes/businessRoutes"));
 app.use("/api/uploads", require("./routes/uploadRoutes"));
 app.use("/api/branches", require("./routes/branchRoutes"));
 app.use("/api/customers", require("./routes/customerRoutes"));
+app.use("/api/staffs", require("./routes/staffRoutes"));
 app.use("/api/orders", require("./routes/orderRoutes"));
 
 // ---------- 404 handler ----------
