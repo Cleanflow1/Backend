@@ -22,6 +22,8 @@ const businessSchema = new mongoose.Schema(
     timezone: { type: String, default: "Africa/Lagos" },
     // VAT percentage added to orders (Nigeria's standard rate is 7.5)
     taxRate: { type: Number, default: 7.5, min: 0, max: 100 },
+    // True once the default staff roles and statuses have been created for this business
+    staffOptionsSeeded: { type: Boolean, default: false },
 
     businessTypes: {
       type: [{ type: String, enum: BUSINESS_TYPES }],

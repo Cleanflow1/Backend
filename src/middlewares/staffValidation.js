@@ -1,13 +1,16 @@
 const { body, param, query } = require("express-validator");
-const { STAFF_ROLES, STAFF_STATUSES } = require("../constants/staffConstants");
 
 const cleanPhone = (value) => String(value ?? "").replace(/[\s\-().]/g, "");
 
 const optionalFields = () => [
   body("role")
     .optional({ values: "falsy" })
-    .isIn(STAFF_ROLES)
-    .withMessage(`Role must be one of: ${STAFF_ROLES.join(", ")}`),
+    .isMongoId()
+    .withMessage("Invalid role"),
+  body("status")
+    .optional({ values: "falsy" })
+    .isMongoId()
+    .withMessage("Invalid status"),
   body("phone")
     .optional({ values: "falsy" })
     .customSanitizer(cleanPhone)
@@ -19,10 +22,6 @@ const optionalFields = () => [
     .toLowerCase()
     .isEmail()
     .withMessage("Valid email is required"),
-  body("status")
-    .optional({ values: "falsy" })
-    .isIn(STAFF_STATUSES)
-    .withMessage(`Status must be one of: ${STAFF_STATUSES.join(", ")}`),
 ];
 
 exports.createStaffRules = [
@@ -58,10 +57,43 @@ exports.listStaffRules = [
     .withMessage("Invalid branch"),
   query("role")
     .optional({ values: "falsy" })
-    .isIn(STAFF_ROLES)
-    .withMessage(`Role must be one of: ${STAFF_ROLES.join(", ")}`),
+    .isMongoId()
+    .withMessage("Invalid role"),
   query("status")
     .optional({ values: "falsy" })
-    .isIn(STAFF_STATUSES)
-    .withMessage(`Status must be one of: ${STAFF_STATUSES.join(", ")}`),
+    .isMongoId()
+    .withMessage("Invalid status"),
 ];
+
+// ---- the business's own roles and statuses ----
+exports.createOptionRules = [
+  body("name")
+    .trim()
+    .notEmpty()
+    .withMessage("Name is required")
+    .isLength({ max: 50 })
+    .withMessage("Name must be 50 characters or less"),
+  body("countsAsActive")
+    .optional()
+    .isBoolean()
+    .withMessage("countsAsActive must be true or false")
+    .toBoolean(),
+];
+
+exports.updateOptionRules = [
+  param("id").isMongoId().withMessage("Invalid id"),
+  body("name")
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage("Name cannot be empty")
+    .isLength({ max: 50 })
+    .withMessage("Name must be 50 characters or less"),
+  body("countsAsActive")
+    .optional()
+    .isBoolean()
+    .withMessage("countsAsActive must be true or false")
+    .toBoolean(),
+];
+
+exports.optionIdRule = [param("id").isMongoId().withMessage("Invalid id")];

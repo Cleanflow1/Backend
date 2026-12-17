@@ -1,40 +1,84 @@
 const router = require("express").Router();
 const {
-  getStaffOptions,
   listStaff,
   createStaff,
   getStaff,
   updateStaff,
 } = require("../controllers/staffController");
 const {
+  getStaffOptions,
+  createOption,
+  updateOption,
+  deleteOption,
+} = require("../controllers/staffOptionController");
+const {
   listStaffRules,
   createStaffRules,
   staffIdRule,
   updateStaffRules,
+  createOptionRules,
+  updateOptionRules,
+  optionIdRule,
 } = require("../middlewares/staffValidation");
 const { handleValidation } = require("../middlewares/validate");
 const { protect, authorize } = require("../middlewares/auth");
 const { requireBusiness } = require("../middlewares/business");
+const { seedStaffOptions } = require("../middlewares/staffSeed");
 
-router.use(protect, requireBusiness);
+const owner = authorize("owner", "admin");
 
-// "/options" must come before "/:id", or Express would treat the word "options" as a staff id
+router.use(protect, requireBusiness, seedStaffOptions);
+
+// Fixed paths first, so "options", "roles" and "statuses" are never mistaken for a staff id
 router.get("/options", getStaffOptions);
-router.get("/", listStaffRules, handleValidation, listStaff);
-router.get("/:id", staffIdRule, handleValidation, getStaff);
+
 router.post(
-  "/",
-  authorize("owner", "admin"),
-  createStaffRules,
+  "/roles",
+  owner,
+  createOptionRules,
   handleValidation,
-  createStaff,
+  createOption("role"),
 );
 router.patch(
-  "/:id",
-  authorize("owner", "admin"),
-  updateStaffRules,
+  "/roles/:id",
+  owner,
+  updateOptionRules,
   handleValidation,
-  updateStaff,
+  updateOption("role"),
 );
+router.delete(
+  "/roles/:id",
+  owner,
+  optionIdRule,
+  handleValidation,
+  deleteOption("role"),
+);
+
+router.post(
+  "/statuses",
+  owner,
+  createOptionRules,
+  handleValidation,
+  createOption("status"),
+);
+router.patch(
+  "/statuses/:id",
+  owner,
+  updateOptionRules,
+  handleValidation,
+  updateOption("status"),
+);
+router.delete(
+  "/statuses/:id",
+  owner,
+  optionIdRule,
+  handleValidation,
+  deleteOption("status"),
+);
+
+router.get("/", listStaffRules, handleValidation, listStaff);
+router.post("/", owner, createStaffRules, handleValidation, createStaff);
+router.get("/:id", staffIdRule, handleValidation, getStaff);
+router.patch("/:id", owner, updateStaffRules, handleValidation, updateStaff);
 
 module.exports = router;

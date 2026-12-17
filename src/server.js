@@ -14,31 +14,32 @@ const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:3000")
 
 app.use(
   cors({
-    origin: (origin, cb) => {
-      // no origin = curl, Postman, Swagger (same-origin); otherwise it must be in the list
-      cb(null, !origin || allowedOrigins.includes(origin));
-    },
+    // no origin = curl, Postman, Swagger (same origin); otherwise the site must be in CLIENT_URL
+    origin: (origin, cb) =>
+      cb(null, !origin || allowedOrigins.includes(origin)),
     credentials: true,
   }),
 );
-app.use(express.json({ limit: "10kb" })); // parse JSON bodies, reject oversized ones
+app.use(express.json({ limit: "10kb" }));
 
 // ---------- API docs ----------
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
-  customSiteTitle: 'CleanFlow API Docs',
-}));
-app.get('/api-docs.json', (req, res) => res.json(swaggerSpec)); // raw spec
+app.use(
+  "/api-docs",
+  swaggerUi.serve,
+  swaggerUi.setup(swaggerSpec, { customSiteTitle: "CleanFlow API Docs" }),
+);
+app.get("/api-docs.json", (req, res) => res.json(swaggerSpec));
 
-// ---------- Routes ----------
+// ---------- Routes (every one must be mounted BEFORE the 404 handler below) ----------
 app.get("/api/health", (req, res) => res.json({ status: "ok" }));
-app.use("/api/demo-requests", require("./routes/demoRoutes"));
 app.use("/api/auth", require("./routes/authRoutes"));
+app.use("/api/demo-requests", require("./routes/demoRoutes"));
 app.use("/api/business", require("./routes/businessRoutes"));
 app.use("/api/uploads", require("./routes/uploadRoutes"));
 app.use("/api/branches", require("./routes/branchRoutes"));
 app.use("/api/customers", require("./routes/customerRoutes"));
-app.use("/api/staffs", require("./routes/staffRoutes"));
 app.use("/api/orders", require("./routes/orderRoutes"));
+app.use("/api/staff", require("./routes/staffRoutes"));
 
 // ---------- 404 handler ----------
 app.use((req, res) => {
@@ -48,7 +49,6 @@ app.use((req, res) => {
 });
 
 // ---------- Global error handler ----------
-// Catches anything thrown that a controller didn't handle (e.g. malformed JSON)
 app.use((err, req, res, next) => {
   console.error(err);
   if (err.type === "entity.parse.failed") {

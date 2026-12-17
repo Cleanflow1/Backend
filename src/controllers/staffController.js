@@ -1,10 +1,16 @@
 const Staff = require("../models/Staff");
 const Branch = require("../models/Branch");
+const StaffOption = require("../models/StaffOption");
 const { paginate } = require("../utils/pagination");
 const escapeRegex = require("../utils/escapeRegex");
-const { STAFF_ROLES, STAFF_STATUSES } = require("../constants/staffConstants");
 
 const FIELDS = ["name", "role", "branch", "phone", "email", "status"];
+
+const POPULATE = [
+  { path: "branch", select: "name" },
+  { path: "role", select: "name" },
+  { path: "status", select: "name countsAsActive" },
+];
 
 const pick = (source, keys) =>
   keys.reduce(
@@ -17,17 +23,16 @@ const pick = (source, keys) =>
 const findActiveBranch = (businessId, branchId) =>
   Branch.findOne({ _id: branchId, business: businessId, status: "active" });
 
+// A role/status id is only valid if it belongs to THIS business and is the right kind
+const findOption = (businessId, type, id) =>
+  StaffOption.findOne({ _id: id, business: businessId, type });
+
 const duplicateEmail = (res) =>
   res
     .status(409)
     .json({ message: "A staff member with this email already exists" });
 
-// GET /api/staff/options  (fills the Role and Status dropdowns)
-exports.getStaffOptions = (req, res) => {
-  res.json({ roles: STAFF_ROLES, statuses: STAFF_STATUSES });
-};
-
-// GET /api/staff?search=&role=&status=&branch=&page=&limit=
+// GET /api/staff?search=&role=&status=&branch=&page=&limit=   (role and status are ids)
 // `summary` feeds the cards at the top of the page. It follows the branch filter but not search/role/status.
 exports.listStaff = async (req, res) => {
   try {
@@ -59,13 +64,23 @@ exports.listStaff = async (req, res) => {
       ];
     }
 
+    // "Active" means whichever statuses this business marked as counting as working
+    const workingStatuses = await StaffOption.find({
+      business: businessId,
+      type: "status",
+      countsAsActive: true,
+    }).select("_id");
+
     const [result, total, active] = await Promise.all([
       paginate(Staff, filter, req.query, {
         sort: { name: 1 },
-        populate: { path: "branch", select: "name" },
+        populate: POPULATE,
       }),
       Staff.countDocuments(scope),
-      Staff.countDocuments({ ...scope, status: "Active" }),
+      Staff.countDocuments({
+        ...scope,
+        status: { $in: workingStatuses.map((s) => s._id) },
+      }),
     ]);
 
     res.json({ ...result, summary: { total, active } });
@@ -79,11 +94,35 @@ exports.listStaff = async (req, res) => {
 exports.createStaff = async (req, res) => {
   try {
     const data = pick(req.body, FIELDS);
+    const businessId = req.business._id;
+    if (!data.role) delete data.role;
+    if (!data.status) delete data.status;
 
-    const branch = await findActiveBranch(req.business._id, data.branch);
+    const branch = await findActiveBranch(businessId, data.branch);
     if (!branch) return res.status(400).json({ message: "Branch not found" });
 
-    const staff = await Staff.create({ ...data, business: req.business._id });
+    if (data.role && !(await findOption(businessId, "role", data.role))) {
+      return res.status(400).json({ message: "Role not found" });
+    }
+
+    if (data.status) {
+      if (!(await findOption(businessId, "status", data.status))) {
+        return res.status(400).json({ message: "Status not found" });
+      }
+    } else {
+      // No status sent: use the built-in "Active"
+      const fallback = await StaffOption.findOne({
+        business: businessId,
+        type: "status",
+        isSystem: true,
+        countsAsActive: true,
+      });
+      if (!fallback)
+        return res.status(400).json({ message: "No default status available" });
+      data.status = fallback._id;
+    }
+
+    const staff = await Staff.create({ ...data, business: businessId });
     res.status(201).json({ message: "Staff member added", staff });
   } catch (err) {
     if (err.code === 11000) return duplicateEmail(res);
@@ -100,7 +139,7 @@ exports.getStaff = async (req, res) => {
     const staff = await Staff.findOne({
       _id: req.params.id,
       business: req.business._id,
-    }).populate("branch", "name");
+    }).populate(POPULATE);
     if (!staff)
       return res.status(404).json({ message: "Staff member not found" });
     res.json({ staff });
@@ -111,24 +150,42 @@ exports.getStaff = async (req, res) => {
 };
 
 // PATCH /api/staff/:id
-// To remove someone from active duty set status to "Inactive". Records are not deleted, because past
-// orders and jobs will point at them.
+// To take someone off duty, give them an inactive status. Records are not deleted, because past orders and jobs
+// will point at them.
 exports.updateStaff = async (req, res) => {
   try {
     const data = pick(req.body, FIELDS);
+    const businessId = req.business._id;
     if (Object.keys(data).length === 0)
       return res.status(400).json({ message: "Nothing to update" });
 
     const staff = await Staff.findOne({
       _id: req.params.id,
-      business: req.business._id,
+      business: businessId,
     });
     if (!staff)
       return res.status(404).json({ message: "Staff member not found" });
 
     if (data.branch && String(data.branch) !== String(staff.branch)) {
-      const branch = await findActiveBranch(req.business._id, data.branch);
-      if (!branch) return res.status(400).json({ message: "Branch not found" });
+      if (!(await findActiveBranch(businessId, data.branch))) {
+        return res.status(400).json({ message: "Branch not found" });
+      }
+    }
+
+    if ("role" in data) {
+      if (!data.role)
+        data.role = null; // an empty role clears it
+      else if (!(await findOption(businessId, "role", data.role))) {
+        return res.status(400).json({ message: "Role not found" });
+      }
+    }
+
+    if ("status" in data) {
+      if (!data.status)
+        delete data.status; // a status is always required, so an empty one is ignored
+      else if (!(await findOption(businessId, "status", data.status))) {
+        return res.status(400).json({ message: "Status not found" });
+      }
     }
 
     staff.set(data);
