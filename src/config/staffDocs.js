@@ -227,7 +227,8 @@ const paths = {
         "Paginated, A to Z by name. `summary` holds the numbers for the cards at the top and follows the `branch` filter. " +
         "`search` matches name, email, phone and **branch name**. `role` and `status` filters take the option `_id`.\n\n" +
         "`summary.active` counts staff whose status is marked `countsAsActive`.\n\n" +
-        "The Jobs, Rating and Revenue columns are not included yet: they need orders and jobs to be assigned to staff.",
+        "Every staff member carries a `stats` object (activeJobs, completedJobs, rating, revenue) worked out from the orders assigned to them, " +
+        "so new staff simply show zeros and a `null` rating. `summary` holds the totals and the top performer for the cards at the top of the page.",
       security,
       parameters: [
         { name: "search", in: "query", schema: { type: "string" } },
@@ -285,6 +286,37 @@ const paths = {
                         type: "integer",
                         description: "Those whose status counts as active",
                       },
+                      activeJobs: {
+                        type: "integer",
+                        description: "Assigned orders still being worked on",
+                      },
+                      completedJobs: {
+                        type: "integer",
+                        description: "Assigned orders delivered or completed",
+                      },
+                      revenue: {
+                        type: "number",
+                        description:
+                          "Naira received on assigned orders that are fully paid",
+                      },
+                      avgRating: {
+                        type: "number",
+                        nullable: true,
+                        description:
+                          "Average rating across rated orders, or null",
+                      },
+                      topPerformer: {
+                        type: "object",
+                        nullable: true,
+                        description:
+                          "Most revenue, then most completed jobs. Null until someone has results.",
+                        properties: {
+                          _id: { type: "string" },
+                          name: { type: "string" },
+                          revenue: { type: "number" },
+                          completedJobs: { type: "integer" },
+                        },
+                      },
                     },
                   },
                 },
@@ -327,6 +359,32 @@ const paths = {
         404: notFound,
       },
     },
+    delete: {
+      tags: ["Staff"],
+      summary: "Delete a staff member",
+      description:
+        "Owners only. Only possible for someone who has never been assigned any work. Everyone else keeps their record, " +
+        "because past orders refer to them: give them an inactive status instead.",
+      security,
+      parameters: [idParam],
+      responses: {
+        200: {
+          description: "Deleted",
+          content: {
+            "application/json": {
+              example: { message: "Staff member deleted" },
+            },
+          },
+        },
+        401: unauthorized,
+        403: forbidden,
+        404: notFound,
+        409: errorResponse("Has job history", {
+          message:
+            "This staff member has job history, so they cannot be deleted. Set their status to Inactive instead.",
+        }),
+      },
+    },
     patch: {
       tags: ["Staff"],
       summary: "Edit a staff member",
@@ -359,6 +417,36 @@ const schemas = {
       isSystem: {
         type: "boolean",
         description: "Built in: cannot be renamed or deleted",
+      },
+    },
+  },
+  StaffStats: {
+    type: "object",
+    description:
+      "Worked out from the orders assigned to this person, so it is always up to date. Cancelled orders never count.",
+    properties: {
+      activeJobs: {
+        type: "integer",
+        example: 2,
+        description: "Assigned orders still in progress",
+      },
+      completedJobs: {
+        type: "integer",
+        example: 14,
+        description: "Assigned orders delivered or completed",
+      },
+      rating: {
+        type: "number",
+        nullable: true,
+        example: 4.6,
+        description:
+          "Average of the ratings on their orders, or null when none are rated",
+      },
+      ratingCount: { type: "integer", example: 9 },
+      revenue: {
+        type: "number",
+        example: 126500,
+        description: "Naira. Only fully paid orders count.",
       },
     },
   },
@@ -414,6 +502,7 @@ const schemas = {
       },
       phone: { type: "string" },
       email: { type: "string" },
+      stats: { $ref: "#/components/schemas/StaffStats" },
       createdAt: { type: "string", format: "date-time" },
       updatedAt: { type: "string", format: "date-time" },
     },

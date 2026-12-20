@@ -1,6 +1,7 @@
 const Order = require("../models/Order");
 const Customer = require("../models/Customer");
 const Branch = require("../models/Branch");
+const Staff = require("../models/Staff");
 const { nextNumber } = require("../utils/counters");
 const { paginate } = require("../utils/pagination");
 const { calculateTotals } = require("../utils/money");
@@ -11,6 +12,7 @@ const {
   ORDER_STATUSES,
   TERMINAL_STATUSES,
   PAYMENT_STATUSES,
+  ORDER_DONE_STATUSES,
 } = require("../constants/orderConstants");
 
 // GET /api/orders/options  (fills the dropdowns, so the lists live in one place)
@@ -129,7 +131,8 @@ exports.getOrder = async (req, res) => {
       business: req.business._id,
     })
       .populate("branch", "name")
-      .populate("customer", "name phone");
+      .populate("customer", "name phone")
+      .populate("assignedStaff", "name");
     if (!order) return res.status(404).json({ message: "Order not found" });
     res.json({ order });
   } catch (err) {
@@ -159,6 +162,84 @@ exports.updateOrderStatus = async (req, res) => {
     await order.save();
     res.json({ message: "Order updated", order });
   } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+// PATCH /api/orders/:id/assign  { staff: "<staff id>" }  or  { staff: null } to unassign
+exports.assignOrderStaff = async (req, res) => {
+  try {
+    const businessId = req.business._id;
+    const order = await Order.findOne({
+      _id: req.params.id,
+      business: businessId,
+    });
+    if (!order) return res.status(404).json({ message: "Order not found" });
+
+    if (TERMINAL_STATUSES.includes(order.status)) {
+      return res
+        .status(400)
+        .json({
+          message: `A ${order.status.toLowerCase()} order cannot be reassigned`,
+        });
+    }
+
+    const staffId = req.body.staff;
+    if (staffId === null) {
+      order.assignedStaff = null;
+    } else {
+      // The staff member must belong to this business and be in a status that counts as working
+      const staff = await Staff.findOne({
+        _id: staffId,
+        business: businessId,
+      }).populate("status", "countsAsActive");
+      if (!staff)
+        return res.status(400).json({ message: "Staff member not found" });
+      if (!staff.status || !staff.status.countsAsActive) {
+        return res
+          .status(400)
+          .json({ message: "This staff member is not available for new work" });
+      }
+      order.assignedStaff = staff._id;
+    }
+
+    await order.save();
+    res.json({
+      message: staffId === null ? "Order unassigned" : "Order assigned",
+      order,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+// PATCH /api/orders/:id/rating  { score: 1-5, comment? }
+exports.rateOrder = async (req, res) => {
+  try {
+    const order = await Order.findOne({
+      _id: req.params.id,
+      business: req.business._id,
+    });
+    if (!order) return res.status(404).json({ message: "Order not found" });
+
+    if (!ORDER_DONE_STATUSES.includes(order.status)) {
+      return res
+        .status(400)
+        .json({ message: "Only delivered or completed orders can be rated" });
+    }
+
+    order.rating = {
+      score: req.body.score,
+      comment: req.body.comment || "",
+      ratedAt: new Date(),
+    };
+    await order.save();
+    res.json({ message: "Rating saved", order });
+  } catch (err) {
+    if (err.name === "ValidationError")
+      return res.status(400).json({ message: err.message });
     console.error(err);
     res.status(500).json({ message: "Server error" });
   }

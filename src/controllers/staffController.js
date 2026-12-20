@@ -1,6 +1,12 @@
 const Staff = require("../models/Staff");
 const Branch = require("../models/Branch");
 const StaffOption = require("../models/StaffOption");
+const Order = require("../models/Order");
+const {
+  getStaffStats,
+  getStaffSummary,
+  emptyStats,
+} = require("../utils/staffStats");
 const { paginate } = require("../utils/pagination");
 const escapeRegex = require("../utils/escapeRegex");
 
@@ -31,6 +37,22 @@ const duplicateEmail = (res) =>
   res
     .status(409)
     .json({ message: "A staff member with this email already exists" });
+
+const toPlain = (doc) =>
+  doc && typeof doc.toJSON === "function" ? doc.toJSON() : { ...doc };
+
+// Adds `stats` (activeJobs, completedJobs, rating, revenue) to each staff member, from their assigned orders.
+// New staff simply have zeros.
+const withStats = async (businessId, docs) => {
+  const stats = await getStaffStats(
+    businessId,
+    docs.map((d) => d._id),
+  );
+  return docs.map((d) => ({
+    ...toPlain(d),
+    stats: stats.get(String(d._id)) || emptyStats(),
+  }));
+};
 
 // GET /api/staff?search=&role=&status=&branch=&page=&limit=   (role and status are ids)
 // `summary` feeds the cards at the top of the page. It follows the branch filter but not search/role/status.
@@ -71,7 +93,7 @@ exports.listStaff = async (req, res) => {
       countsAsActive: true,
     }).select("_id");
 
-    const [result, total, active] = await Promise.all([
+    const [result, total, active, perf] = await Promise.all([
       paginate(Staff, filter, req.query, {
         sort: { name: 1 },
         populate: POPULATE,
@@ -81,9 +103,40 @@ exports.listStaff = async (req, res) => {
         ...scope,
         status: { $in: workingStatuses.map((s) => s._id) },
       }),
+      getStaffSummary(businessId, branch),
     ]);
 
-    res.json({ ...result, summary: { total, active } });
+    const items = await withStats(businessId, result.items);
+
+    let topPerformer = null;
+    if (perf.top) {
+      const top = await Staff.findOne({
+        _id: perf.top.staffId,
+        business: businessId,
+      }).select("name");
+      if (top) {
+        topPerformer = {
+          _id: top._id,
+          name: top.name,
+          revenue: perf.top.revenue,
+          completedJobs: perf.top.completedJobs,
+        };
+      }
+    }
+
+    res.json({
+      ...result,
+      items,
+      summary: {
+        total,
+        active,
+        activeJobs: perf.activeJobs,
+        completedJobs: perf.completedJobs,
+        revenue: perf.revenue,
+        avgRating: perf.avgRating,
+        topPerformer,
+      },
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Server error" });
@@ -123,7 +176,12 @@ exports.createStaff = async (req, res) => {
     }
 
     const staff = await Staff.create({ ...data, business: businessId });
-    res.status(201).json({ message: "Staff member added", staff });
+    res
+      .status(201)
+      .json({
+        message: "Staff member added",
+        staff: { ...toPlain(staff), stats: emptyStats() },
+      });
   } catch (err) {
     if (err.code === 11000) return duplicateEmail(res);
     if (err.name === "ValidationError")
@@ -142,7 +200,8 @@ exports.getStaff = async (req, res) => {
     }).populate(POPULATE);
     if (!staff)
       return res.status(404).json({ message: "Staff member not found" });
-    res.json({ staff });
+    const [withStat] = await withStats(req.business._id, [staff]);
+    res.json({ staff: withStat });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Server error" });
@@ -190,11 +249,44 @@ exports.updateStaff = async (req, res) => {
 
     staff.set(data);
     await staff.save();
-    res.json({ message: "Staff member updated", staff });
+    const [withStat] = await withStats(businessId, [staff]);
+    res.json({ message: "Staff member updated", staff: withStat });
   } catch (err) {
     if (err.code === 11000) return duplicateEmail(res);
     if (err.name === "ValidationError")
       return res.status(400).json({ message: err.message });
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+// DELETE /api/staff/:id
+// Only someone who has never been given any work can be deleted. Everyone else keeps their record, because past
+// orders point at them: give them an inactive status instead.
+exports.deleteStaff = async (req, res) => {
+  try {
+    const businessId = req.business._id;
+    const staff = await Staff.findOne({
+      _id: req.params.id,
+      business: businessId,
+    });
+    if (!staff)
+      return res.status(404).json({ message: "Staff member not found" });
+
+    const hasHistory = await Order.exists({
+      business: businessId,
+      assignedStaff: staff._id,
+    });
+    if (hasHistory) {
+      return res.status(409).json({
+        message:
+          "This staff member has job history, so they cannot be deleted. Set their status to Inactive instead.",
+      });
+    }
+
+    await staff.deleteOne();
+    res.json({ message: "Staff member deleted" });
+  } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Server error" });
   }

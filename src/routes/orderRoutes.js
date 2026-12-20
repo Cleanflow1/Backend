@@ -5,12 +5,16 @@ const {
   listOrders,
   getOrder,
   updateOrderStatus,
+  assignOrderStaff,
+  rateOrder,
 } = require("../controllers/orderController");
 const {
   createOrderRules,
   listOrderRules,
   orderIdRule,
   updateStatusRules,
+  assignStaffRules,
+  rateOrderRules,
 } = require("../middlewares/orderValidation");
 const { handleValidation } = require("../middlewares/validate");
 const { protect } = require("../middlewares/auth");
@@ -29,5 +33,12 @@ router.patch(
   handleValidation,
   updateOrderStatus,
 );
+router.patch(
+  "/:id/assign",
+  assignStaffRules,
+  handleValidation,
+  assignOrderStaff,
+);
+router.patch("/:id/rating", rateOrderRules, handleValidation, rateOrder);
 
 module.exports = router;

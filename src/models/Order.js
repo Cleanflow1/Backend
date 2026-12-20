@@ -59,6 +59,15 @@ const orderSchema = new mongoose.Schema(
     status: { type: String, enum: ORDER_STATUSES, default: "Received" },
     paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: "Pending" },
 
+    // The team member doing the work. Staff job counts, revenue and rating are all worked out from this.
+    assignedStaff: { type: mongoose.Schema.Types.ObjectId, ref: "Staff" },
+    // The customer's rating of a delivered or completed order. It counts towards the assigned staff member's rating.
+    rating: {
+      score: { type: Number, min: 1, max: 5 },
+      comment: { type: String, trim: true, maxlength: 300 },
+      ratedAt: Date,
+    },
+
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true },
@@ -67,6 +76,7 @@ const orderSchema = new mongoose.Schema(
 orderSchema.index({ business: 1, orderNumber: 1 }, { unique: true });
 orderSchema.index({ business: 1, branch: 1, createdAt: -1 });
 orderSchema.index({ business: 1, status: 1 });
+orderSchema.index({ business: 1, assignedStaff: 1, status: 1 });
 
 const MONEY_FIELDS = ["subtotal", "discount", "deliveryFee", "tax", "total"];
 

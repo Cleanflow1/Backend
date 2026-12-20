@@ -109,3 +109,25 @@ exports.updateStatusRules = [
     .isIn(ORDER_STATUSES)
     .withMessage(`Status must be one of: ${ORDER_STATUSES.join(", ")}`),
 ];
+
+exports.assignStaffRules = [
+  param("id").isMongoId().withMessage("Invalid order id"),
+  // A staff id assigns, null unassigns
+  body("staff").custom((value) => {
+    if (value === null || /^[0-9a-fA-F]{24}$/.test(String(value))) return true;
+    throw new Error("Send a staff id, or null to unassign");
+  }),
+];
+
+exports.rateOrderRules = [
+  param("id").isMongoId().withMessage("Invalid order id"),
+  body("score")
+    .isInt({ min: 1, max: 5 })
+    .withMessage("Rating must be a whole number from 1 to 5")
+    .toInt(),
+  body("comment")
+    .optional({ values: "falsy" })
+    .trim()
+    .isLength({ max: 300 })
+    .withMessage("Comment must be 300 characters or less"),
+];

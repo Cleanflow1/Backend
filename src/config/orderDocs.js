@@ -259,6 +259,86 @@ const paths = {
       },
     },
   },
+  "/api/orders/{id}/assign": {
+    patch: {
+      tags: ["Orders"],
+      summary: "Assign an order to a staff member",
+      description:
+        "This is what feeds the staff page: active jobs, completed jobs, revenue and rating are all counted from the orders assigned to each person. " +
+        'Send `{ "staff": "<staff id>" }` to assign or `{ "staff": null }` to unassign. ' +
+        "The staff member must belong to this business and have a status that counts as working (not On Leave or Inactive). " +
+        "Completed and cancelled orders cannot be reassigned.",
+      security,
+      parameters: [idParam],
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              required: ["staff"],
+              properties: {
+                staff: {
+                  type: "string",
+                  nullable: true,
+                  description: "Staff id, or null to unassign",
+                },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        200: orderResponse("Assigned or unassigned"),
+        400: errorResponse(
+          "Unknown or unavailable staff member, or a final order",
+          {
+            message: "This staff member is not available for new work",
+          },
+        ),
+        401: unauthorized,
+        404: notFound,
+      },
+    },
+  },
+  "/api/orders/{id}/rating": {
+    patch: {
+      tags: ["Orders"],
+      summary: "Record the customer's rating of an order",
+      description:
+        "Only delivered or completed orders can be rated. The score counts towards the average rating of the staff member the order is assigned to. " +
+        "Sending it again replaces the earlier rating.",
+      security,
+      parameters: [idParam],
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              required: ["score"],
+              properties: {
+                score: { type: "integer", minimum: 1, maximum: 5, example: 5 },
+                comment: {
+                  type: "string",
+                  maxLength: 300,
+                  example: "Very neat, on time",
+                },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        200: orderResponse("Rating saved"),
+        400: errorResponse("Invalid score, or the order is not finished yet", {
+          message: "Only delivered or completed orders can be rated",
+        }),
+        401: unauthorized,
+        404: notFound,
+      },
+    },
+  },
   "/api/orders/{id}/status": {
     patch: {
       tags: ["Orders"],
@@ -395,6 +475,19 @@ const schemas = {
       total: { type: "number", description: "Naira" },
       status: { type: "string", enum: ORDER_STATUSES },
       paymentStatus: { type: "string", enum: PAYMENT_STATUSES },
+      assignedStaff: {
+        description:
+          "Staff id (or { _id, name } on the detail response). Absent when unassigned.",
+        type: "string",
+      },
+      rating: {
+        type: "object",
+        properties: {
+          score: { type: "integer", minimum: 1, maximum: 5 },
+          comment: { type: "string" },
+          ratedAt: { type: "string", format: "date-time" },
+        },
+      },
       createdAt: { type: "string", format: "date-time" },
       updatedAt: { type: "string", format: "date-time" },
     },

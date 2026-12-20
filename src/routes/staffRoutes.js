@@ -4,6 +4,7 @@ const {
   createStaff,
   getStaff,
   updateStaff,
+  deleteStaff,
 } = require("../controllers/staffController");
 const {
   getStaffOptions,
@@ -80,5 +81,6 @@ router.get("/", listStaffRules, handleValidation, listStaff);
 router.post("/", owner, createStaffRules, handleValidation, createStaff);
 router.get("/:id", staffIdRule, handleValidation, getStaff);
 router.patch("/:id", owner, updateStaffRules, handleValidation, updateStaff);
+router.delete("/:id", owner, staffIdRule, handleValidation, deleteStaff);
 
 module.exports = router;

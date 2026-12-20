@@ -15,3 +15,11 @@ exports.ORDER_STATUSES = [
 exports.TERMINAL_STATUSES = ["Completed", "Cancelled"];
 exports.PAYMENT_STATUSES = ["Pending", "Partially Paid", "Paid"];
 exports.CUSTOMER_STATUSES = ["Active", "VIP", "Inactive"];
+
+// How the staff page counts work. Cancelled orders never count.
+//   active    = still being worked on
+//   completed = finished and handed over
+exports.ORDER_DONE_STATUSES = ["Delivered", "Completed"];
+exports.ORDER_ACTIVE_STATUSES = exports.ORDER_STATUSES.filter(
+  (s) => !["Delivered", "Completed", "Cancelled"].includes(s),
+);
