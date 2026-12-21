@@ -41,13 +41,18 @@ const userSchema = new mongoose.Schema(
     lockUntil: { type: Date, select: false },
 
     // 'owner' is a business owner; accounts become one when they complete onboarding
+    // 'staff' = a team member who joined through an invitation
     role: {
       type: String,
-      enum: ["customer", "cleaner", "owner", "admin"],
+      enum: ["customer", "cleaner", "owner", "staff", "admin"],
       default: "customer",
     },
     // False until the business onboarding wizard is finished. The frontend redirects to /onboarding while false.
     onboarded: { type: Boolean, default: false },
+
+    // Set for team members who joined through an invitation. Owners are found through Business.owner instead.
+    business: { type: mongoose.Schema.Types.ObjectId, ref: "Business" },
+    businessAccess: { type: String, enum: ["admin", "user"] },
     status: {
       type: String,
       enum: ["active", "pending", "suspended"],
@@ -56,6 +61,8 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+userSchema.index({ business: 1 });
 
 // Async hooks don't take a `next` callback (works on every current Mongoose version)
 userSchema.pre("save", async function () {
@@ -76,6 +83,8 @@ userSchema.set("toJSON", {
     delete ret.emailOtpAttempts;
     delete ret.failedLoginAttempts;
     delete ret.lockUntil;
+    // One simple field for the frontend: 'owner', 'admin', 'user', or null (no business yet)
+    ret.access = ret.role === "owner" ? "owner" : ret.businessAccess || null;
     delete ret.__v;
     return ret;
   },

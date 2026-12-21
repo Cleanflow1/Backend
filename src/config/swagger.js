@@ -5,6 +5,7 @@ const branchDocs = require("./branchDocs");
 const customerDocs = require("./customerDocs");
 const orderDocs = require("./orderDocs");
 const staffDocs = require("./staffDocs");
+const teamDocs = require("./teamDocs");
 
 const port = process.env.PORT || 5000;
 
@@ -34,6 +35,11 @@ const swaggerSpec = {
     { name: "Customers", description: "Customer records" },
     { name: "Orders", description: "Laundry orders" },
     { name: "Staff", description: "Team members" },
+    {
+      name: "Team",
+      description: "Logins for your workers: invitations and access",
+    },
+    { name: "Invitations", description: "Accepting an invitation (public)" },
     { name: "Health", description: "Service status" },
   ],
   paths: {
@@ -56,6 +62,7 @@ const swaggerSpec = {
     ...customerDocs.paths,
     ...orderDocs.paths,
     ...staffDocs.paths,
+    ...teamDocs.paths,
   },
   components: {
     securitySchemes: {
@@ -69,6 +76,7 @@ const swaggerSpec = {
       ...customerDocs.schemas,
       ...orderDocs.schemas,
       ...staffDocs.schemas,
+      ...teamDocs.schemas,
       User: {
         type: "object",
         properties: {
@@ -81,11 +89,19 @@ const swaggerSpec = {
           emailVerified: { type: "boolean" },
           onboarded: {
             type: "boolean",
-            description: "False until business onboarding is finished",
+            description:
+              "False until business onboarding is finished. Always true for invited team members.",
+          },
+          access: {
+            type: "string",
+            nullable: true,
+            enum: ["owner", "admin", "user"],
+            description:
+              "The person's level in their business. Null until they have one.",
           },
           role: {
             type: "string",
-            enum: ["customer", "cleaner", "owner", "admin"],
+            enum: ["customer", "cleaner", "owner", "staff", "admin"],
           },
           status: { type: "string", enum: ["active", "pending", "suspended"] },
           createdAt: { type: "string", format: "date-time" },

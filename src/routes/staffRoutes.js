@@ -22,11 +22,11 @@ const {
   optionIdRule,
 } = require("../middlewares/staffValidation");
 const { handleValidation } = require("../middlewares/validate");
-const { protect, authorize } = require("../middlewares/auth");
-const { requireBusiness } = require("../middlewares/business");
+const { protect } = require("../middlewares/auth");
+const { requireBusiness, requireAccess } = require("../middlewares/business");
 const { seedStaffOptions } = require("../middlewares/staffSeed");
 
-const owner = authorize("owner", "admin");
+const owner = requireAccess("owner", "admin");
 
 router.use(protect, requireBusiness, seedStaffOptions);
 

@@ -1,3 +1,7 @@
+// Sends email over Brevo's HTTPS API instead of SMTP.
+// Render's free tier blocks outbound SMTP ports (25, 465, 587), so Nodemailer + SMTP will time out there.
+// Uses Node's built-in fetch (Node 18+), so no extra packages are needed.
+
 const BREVO_URL = "https://api.brevo.com/v3/smtp/email";
 
 const toRecipients = (to) =>
@@ -18,7 +22,7 @@ async function sendEmail({ to, subject, html, replyTo }) {
     console.warn(
       `Email not configured (BREVO_API_KEY / EMAIL_FROM). Skipped: "${subject}"`,
     );
-    return;
+    return false;
   }
 
   const res = await fetch(BREVO_URL, {
@@ -45,6 +49,7 @@ async function sendEmail({ to, subject, html, replyTo }) {
     const detail = await res.text();
     throw new Error(`Brevo responded ${res.status}: ${detail}`);
   }
+  return true;
 }
 
 module.exports = { sendEmail };

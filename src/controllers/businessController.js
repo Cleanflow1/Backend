@@ -1,11 +1,21 @@
 const Business = require("../models/Business");
 const Branch = require("../models/Branch");
 const { signToken } = require("../utils/token");
+const { resolveBusiness } = require("../utils/membership");
 
 // POST /api/business/onboarding  (protected)
 // Creates the owner's business profile, or updates it if they submit again (safe to retry).
 exports.completeOnboarding = async (req, res) => {
   try {
+    // Someone who joined a company's team cannot also set up a business of their own
+    if (req.user.business) {
+      return res
+        .status(403)
+        .json({
+          message: "You are part of a team and cannot set up another business",
+        });
+    }
+
     const b = req.body;
 
     // Only these fields are read, so clients can't set `owner` or anything else
@@ -57,9 +67,11 @@ exports.completeOnboarding = async (req, res) => {
     });
   } catch (err) {
     if (err.code === 11000) {
-      return res.status(409).json({
-        message: "Your business is already being set up, please retry",
-      });
+      return res
+        .status(409)
+        .json({
+          message: "Your business is already being set up, please retry",
+        });
     }
     if (err.name === "ValidationError") {
       return res.status(400).json({ message: err.message });
@@ -72,13 +84,14 @@ exports.completeOnboarding = async (req, res) => {
 // GET /api/business/me  (protected)
 exports.getMyBusiness = async (req, res) => {
   try {
-    const business = await Business.findOne({ owner: req.user._id });
-    if (!business) {
+    // Works for owners and for invited team members (who see their company's profile)
+    const found = await resolveBusiness(req.user);
+    if (!found) {
       return res
         .status(404)
         .json({ message: "No business profile yet", code: "NOT_ONBOARDED" });
     }
-    res.json({ business });
+    res.json({ business: found.business, access: found.access });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Server error" });

@@ -86,3 +86,29 @@ exports.otpEmail = ({ name, otp, minutes }) => ({
      <p style="color:#6b7280;font-size:13px;">If you didn't create an account, you can ignore this email.</p>`,
   ),
 });
+
+// Sent when an owner or admin invites someone to the team
+exports.invitationEmail = ({
+  businessName,
+  inviterName,
+  access,
+  link,
+  days,
+}) => {
+  const accessLabel = access === "admin" ? "Admin" : "Staff";
+  const who = inviterName
+    ? `${escapeHtml(inviterName)} has invited you`
+    : "You have been invited";
+  return {
+    subject: `${oneLine(businessName)} invited you to join CleanFlow`,
+    html: layout(
+      `Join ${escapeHtml(businessName)}`,
+      `<p>${who} to join <strong>${escapeHtml(businessName)}</strong> on CleanFlow Africa with <strong>${accessLabel}</strong> access.</p>
+       <p style="margin:24px 0;">
+         <a href="${escapeHtml(link)}" style="background:#1f2d52;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;display:inline-block;">Accept invitation</a>
+       </p>
+       <p style="color:#6b7280;font-size:13px;">This link works for ${escapeHtml(days)} days and can only be used once. If the button doesn't work, paste this address into your browser:<br>${escapeHtml(link)}</p>
+       <p style="color:#6b7280;font-size:13px;">If you weren't expecting this, you can ignore this email.</p>`,
+    ),
+  };
+};

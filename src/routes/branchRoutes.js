@@ -9,22 +9,22 @@ const {
   updateBranchRules,
 } = require("../middlewares/branchValidation");
 const { handleValidation } = require("../middlewares/validate");
-const { protect, authorize } = require("../middlewares/auth");
-const { requireBusiness } = require("../middlewares/business");
+const { protect } = require("../middlewares/auth");
+const { requireBusiness, requireAccess } = require("../middlewares/business");
 
 router.use(protect, requireBusiness);
 
 router.get("/", listBranches);
 router.post(
   "/",
-  authorize("owner", "admin"),
+  requireAccess("owner", "admin"),
   createBranchRules,
   handleValidation,
   createBranch,
 );
 router.patch(
   "/:id",
-  authorize("owner", "admin"),
+  requireAccess("owner", "admin"),
   updateBranchRules,
   handleValidation,
   updateBranch,
