@@ -147,7 +147,6 @@ const paths = {
             schema: { $ref: "#/components/schemas/BusinessAdvisorQuestion" },
             example: {
               question: "How is my business doing this week?",
-              period: "7d",
               conversationId: "665f1c2e8b3a4a0012ab34cd",
             },
           },
