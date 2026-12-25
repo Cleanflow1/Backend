@@ -11,6 +11,7 @@ const {
 const originalAggregate = Order.aggregate;
 const originalCountDocuments = Customer.countDocuments;
 const originalFetch = global.fetch;
+const originalSetTimeout = global.setTimeout;
 const originalEnvironment = {
   OPENAI_API_KEY: process.env.OPENAI_API_KEY,
   OPENAI_MODEL: process.env.OPENAI_MODEL,
@@ -22,6 +23,7 @@ afterEach(() => {
   Order.aggregate = originalAggregate;
   Customer.countDocuments = originalCountDocuments;
   global.fetch = originalFetch;
+  global.setTimeout = originalSetTimeout;
   for (const [key, value] of Object.entries(originalEnvironment)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -98,6 +100,7 @@ test("overview rejects unsupported periods before querying MongoDB", async () =>
 test("ask combines aggregate metrics with Tavily citations and model response", async () => {
   const businessId = new mongoose.Types.ObjectId();
   const calls = [];
+  const requestTimeouts = [];
   Order.aggregate = async (pipeline) =>
     pipeline.some((stage) => stage.$unwind)
       ? []
@@ -117,6 +120,10 @@ test("ask combines aggregate metrics with Tavily citations and model response", 
   process.env.OPENAI_MODEL = "test-model";
   process.env.OPENAI_BASE_URL = "https://model.example/v1";
   process.env.TAVILY_API_KEY = "test-search-key";
+  global.setTimeout = (callback, milliseconds, ...args) => {
+    requestTimeouts.push(milliseconds);
+    return originalSetTimeout(callback, milliseconds, ...args);
+  };
   global.fetch = async (url, options) => {
     const body = JSON.parse(options.body);
     calls.push({ url: String(url), body });
@@ -152,6 +159,7 @@ test("ask combines aggregate metrics with Tavily citations and model response", 
     },
   ]);
   assert.equal(calls.length, 2);
+  assert.deepEqual(requestTimeouts, [15000, 60000]);
   assert.equal(calls[0].body.query, "How are orders doing?");
   assert.equal(
     JSON.parse(calls[1].body.messages[1].content).businessMetrics.current
