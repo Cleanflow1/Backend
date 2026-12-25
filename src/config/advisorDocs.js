@@ -178,6 +178,46 @@ const paths = {
       },
     },
   },
+  "/api/advisor/ask/stream": {
+    post: {
+      tags: ["Business Advisor"],
+      summary: "Stream a business-advisor answer",
+      description:
+        "Streams a Server-Sent Events response. The client should POST with fetch and read the response body as a stream. Events are: status (context gathering), metadata (period, metrics and sources), delta (append text to the answer), done (conversation ID and final metadata), and error. Successful answers are saved to the signed-in user's private conversation history.",
+      security,
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/BusinessAdvisorQuestion" },
+            example: {
+              question: "How is my business doing this week?",
+              conversationId: "665f1c2e8b3a4a0012ab34cd",
+            },
+          },
+        },
+      },
+      responses: {
+        200: {
+          description:
+            "SSE events: metadata, delta, done, or error. Append each delta.text to the answer.",
+          content: {
+            "text/event-stream": {
+              schema: { type: "string" },
+              example:
+                'event: delta\ndata: {"text":"Orders "}\n\nevent: delta\ndata: {"text":"increased."}\n\nevent: done\ndata: {"conversationId":"665f1c2e8b3a4a0012ab34cd"}\n\n',
+            },
+          },
+        },
+        400: validationFailed,
+        401: unauthorized,
+        403: forbidden,
+        404: errorResponse("Conversation not found or not owned by this user", {
+          message: "Conversation not found",
+        }),
+      },
+    },
+  },
 };
 
 const schemas = {

@@ -333,16 +333,16 @@ const getExternalSources = async (question) => {
     .filter(Boolean);
 };
 
-const generateAnswer = async (question, overview, sources, history) => {
+const buildModelRequest = (question, overview, sources, history) => {
   const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1")
     .replace(/\/+$/, "");
   const sourcesForModel = sources.map((source, index) => ({
     citation: `[${index + 1}]`,
     ...source,
   }));
-  const payload = await requestJson(
-    `${baseUrl}/chat/completions`,
-    {
+  return {
+    url: `${baseUrl}/chat/completions`,
+    body: {
       model: process.env.OPENAI_MODEL,
       temperature: 0.2,
       reasoning_effort: "low",
@@ -377,51 +377,208 @@ const generateAnswer = async (question, overview, sources, history) => {
         },
       ],
     },
-    {
+    headers: {
       Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
       "Content-Type": "application/json",
     },
-    "AI provider",
-    MODEL_REQUEST_TIMEOUT_MS,
-    MODEL_REQUEST_RETRIES,
-  );
+  };
+};
 
-  const choice = payload.choices?.[0];
-  const message = choice?.message;
-  const content = message?.content;
-  const answer =
+const getAnswerText = (content, trim = true) => {
+  const text =
     typeof content === "string"
-      ? content.trim()
+      ? content
       : Array.isArray(content)
         ? content
             .filter(
               (part) =>
                 part &&
                 typeof part.text === "string" &&
-                (!part.type || part.type === "text" || part.type === "output_text"),
+                (!part.type ||
+                  part.type === "text" ||
+                  part.type === "output_text"),
             )
             .map((part) => part.text)
             .join("")
-            .trim()
-        : typeof message?.refusal === "string"
-          ? message.refusal.trim()
-          : "";
+        : "";
+  return trim ? text.trim() : text;
+};
 
-  if (!answer) {
-    console.error("AI provider returned no answer text", {
-      model: payload.model || process.env.OPENAI_MODEL,
-      finishReason: choice?.finish_reason,
-      messageFields: message ? Object.keys(message) : [],
-      contentType: Array.isArray(content) ? "array" : typeof content,
-      refusalPresent: Boolean(message?.refusal),
-    });
+const assertAnswer = (answer, model, finishReason, message) => {
+  if (answer) return answer.trim();
+
+  console.error("AI provider returned no answer text", {
+    model,
+    finishReason,
+    messageFields: message ? Object.keys(message) : [],
+    contentType: Array.isArray(message?.content)
+      ? "array"
+      : typeof message?.content,
+    refusalPresent: Boolean(message?.refusal),
+  });
+  throw new AdvisorError(
+    "AI provider returned an empty answer",
+    502,
+    "ADVISOR_UPSTREAM_ERROR",
+  );
+};
+
+const generateAnswer = async (question, overview, sources, history) => {
+  const request = buildModelRequest(question, overview, sources, history);
+  const payload = await requestJson(
+    request.url,
+    request.body,
+    request.headers,
+    "AI provider",
+    MODEL_REQUEST_TIMEOUT_MS,
+    MODEL_REQUEST_RETRIES,
+  );
+  const choice = payload.choices?.[0];
+  const message = choice?.message;
+  const answer =
+    getAnswerText(message?.content) ||
+    (typeof message?.refusal === "string" ? message.refusal.trim() : "");
+  return assertAnswer(
+    answer,
+    payload.model || process.env.OPENAI_MODEL,
+    choice?.finish_reason,
+    message,
+  );
+};
+
+const requestEventStream = async (
+  url,
+  body,
+  headers,
+  onOpen,
+  onText,
+  signal,
+) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(),
+    MODEL_REQUEST_TIMEOUT_MS,
+  );
+  const abortRequest = () => controller.abort();
+  if (signal?.aborted) abortRequest();
+  else signal?.addEventListener("abort", abortRequest, { once: true });
+
+  try {
+    let response;
+    for (let attempt = 0; attempt <= MODEL_REQUEST_RETRIES; attempt += 1) {
+      response = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...body, stream: true }),
+        signal: controller.signal,
+      });
+      if (response.status !== 503 || attempt === MODEL_REQUEST_RETRIES) break;
+
+      const backoffMs = 1000 * 2 ** attempt;
+      console.warn(`AI provider returned HTTP 503; retrying in ${backoffMs} ms`);
+      await response.body?.cancel();
+      await new Promise((resolve) => setTimeout(resolve, backoffMs));
+      if (controller.signal.aborted) {
+        const error = new Error("The operation was aborted");
+        error.name = "AbortError";
+        throw error;
+      }
+    }
+
+    if (!response.ok) {
+      console.error(`AI provider returned HTTP ${response.status}`);
+      throw new AdvisorError(
+        "AI provider request failed",
+        502,
+        "ADVISOR_UPSTREAM_ERROR",
+      );
+    }
+    if (!response.body) {
+      throw new AdvisorError(
+        "AI provider returned an invalid stream",
+        502,
+        "ADVISOR_UPSTREAM_ERROR",
+      );
+    }
+
+    onOpen();
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let dataLines = [];
+    let answer = "";
+    let finishReason;
+
+    const dispatch = () => {
+      if (!dataLines.length) return;
+      const data = dataLines.join("\n");
+      dataLines = [];
+      if (data === "[DONE]") return;
+
+      let event;
+      try {
+        event = JSON.parse(data);
+      } catch {
+        throw new AdvisorError(
+          "AI provider returned an invalid stream",
+          502,
+          "ADVISOR_UPSTREAM_ERROR",
+        );
+      }
+      const choice = event.choices?.[0];
+      if (choice?.finish_reason) finishReason = choice.finish_reason;
+      const text = getAnswerText(choice?.delta?.content, false);
+      if (text) {
+        answer += text;
+        onText(text);
+      }
+    };
+
+    const processLine = (line) => {
+      if (!line) {
+        dispatch();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).replace(/^ /, ""));
+      }
+    };
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline;
+      while ((newline = buffer.indexOf("\n")) !== -1) {
+        processLine(buffer.slice(0, newline).replace(/\r$/, ""));
+        buffer = buffer.slice(newline + 1);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer) processLine(buffer.replace(/\r$/, ""));
+    dispatch();
+    return { answer, finishReason };
+  } catch (err) {
+    if (err instanceof AdvisorError) throw err;
+
+    const timedOut = err.name === "AbortError" && !signal?.aborted;
+    if (signal?.aborted) throw err;
+    if (timedOut) {
+      console.error(
+        `AI provider request timed out after ${MODEL_REQUEST_TIMEOUT_MS} ms`,
+      );
+    } else {
+      console.error("AI provider stream failed:", err.message);
+    }
     throw new AdvisorError(
-      "AI provider returned an empty answer",
+      timedOut
+        ? "AI provider request timed out"
+        : "AI provider could not be reached",
       502,
-      "ADVISOR_UPSTREAM_ERROR",
+      timedOut ? "ADVISOR_UPSTREAM_TIMEOUT" : "ADVISOR_UPSTREAM_ERROR",
     );
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", abortRequest);
   }
-  return answer.trim();
 };
 
 const assertConfigured = () => {
@@ -461,8 +618,57 @@ const askBusinessAdvisor = async ({
   };
 };
 
+const streamBusinessAdvisor = async ({
+  businessId,
+  question,
+  period = "7d",
+  history = [],
+  onOpen = () => {},
+  onText = () => {},
+  signal,
+}) => {
+  assertConfigured();
+  const overview = await getBusinessOverview(businessId, period);
+  const sources = await getExternalSources(question);
+  const publicSources = sources.map(({ title, url }, index) => ({
+    citation: `[${index + 1}]`,
+    title,
+    url,
+  }));
+  const generatedAt = new Date().toISOString();
+  const request = buildModelRequest(question, overview, sources, history);
+  const { answer, finishReason } = await requestEventStream(
+    request.url,
+    request.body,
+    request.headers,
+    () =>
+      onOpen({
+        period,
+        generatedAt,
+        sources: publicSources,
+        metrics: overview,
+      }),
+    onText,
+    signal,
+  );
+
+  return {
+    answer: assertAnswer(
+      answer,
+      process.env.OPENAI_MODEL,
+      finishReason,
+      { content: answer },
+    ),
+    period,
+    generatedAt,
+    sources: publicSources,
+    metrics: overview,
+  };
+};
+
 module.exports = {
   AdvisorError,
   askBusinessAdvisor,
   getBusinessOverview,
+  streamBusinessAdvisor,
 };

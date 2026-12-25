@@ -6,6 +6,7 @@ const Customer = require("../src/models/Customer");
 const {
   askBusinessAdvisor,
   getBusinessOverview,
+  streamBusinessAdvisor,
 } = require("../src/services/advisorService");
 
 const originalAggregate = Order.aggregate;
@@ -258,4 +259,59 @@ test("ask retries a temporary AI provider 503", async () => {
 
   assert.equal(result.answer, "The provider recovered.");
   assert.equal(modelAttempts, 2);
+});
+
+test("streaming advisor parses provider chunks and preserves answer text", async () => {
+  const businessId = new mongoose.Types.ObjectId();
+  const events = [];
+  const providerEvents = [
+    { choices: [{ delta: { content: "Orders " } }] },
+    { choices: [{ delta: { content: "increased." } }] },
+    { choices: [{ finish_reason: "stop", delta: {} }] },
+  ];
+  const streamText = `${providerEvents
+    .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+    .join("")}data: [DONE]\n\n`;
+  const encodedStream = new TextEncoder().encode(streamText);
+  Order.aggregate = async (pipeline) =>
+    pipeline.some((stage) => stage.$unwind) ? [] : [];
+  Customer.countDocuments = async () => 0;
+  process.env.OPENAI_API_KEY = "test-model-key";
+  process.env.OPENAI_MODEL = "test-model";
+  process.env.OPENAI_BASE_URL = "https://model.example/v1";
+  process.env.TAVILY_API_KEY = "test-search-key";
+  global.fetch = async (url, options) => {
+    if (String(url) === "https://api.tavily.com/search") {
+      return new Response(JSON.stringify({ results: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    assert.equal(JSON.parse(options.body).stream, true);
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(encodedStream.slice(0, 29));
+          controller.enqueue(encodedStream.slice(29));
+          controller.close();
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    );
+  };
+
+  const result = await streamBusinessAdvisor({
+    businessId,
+    question: "How are orders doing?",
+    onOpen: (metadata) => events.push({ type: "open", metadata }),
+    onText: (text) => events.push({ type: "text", text }),
+  });
+
+  assert.equal(result.answer, "Orders increased.");
+  assert.deepEqual(
+    events.filter(({ type }) => type === "text").map(({ text }) => text),
+    ["Orders ", "increased."],
+  );
+  assert.equal(events[0].type, "open");
 });

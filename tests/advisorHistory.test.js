@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { afterEach, test } = require("node:test");
+const { EventEmitter } = require("node:events");
 const mongoose = require("mongoose");
 const Order = require("../src/models/Order");
 const Customer = require("../src/models/Customer");
@@ -81,6 +82,31 @@ const response = () => ({
   },
 });
 
+const streamResponse = () => {
+  const res = new EventEmitter();
+  res.statusCode = 200;
+  res.writableEnded = false;
+  res.destroyed = false;
+  res.chunks = [];
+  res.status = function (code) {
+    this.statusCode = code;
+    return this;
+  };
+  res.set = function (headers) {
+    this.headers = headers;
+    return this;
+  };
+  res.flushHeaders = () => {};
+  res.write = (chunk) => {
+    res.chunks.push(chunk);
+    return true;
+  };
+  res.end = () => {
+    res.writableEnded = true;
+  };
+  return res;
+};
+
 const queryResult = (value) => ({
   select() {
     return this;
@@ -134,6 +160,60 @@ test("ask creates a private conversation and persists its answer", async () => {
   assert.equal(turnData.answer, "Here is the answer.");
   assert.equal(String(res.body.conversationId), String(conversationId));
   assert.equal(res.body.conversationTitle, "How did we do?");
+});
+
+test("askStream emits word deltas and persists the completed answer", async () => {
+  setAdvisorEnvironment();
+  const businessId = new mongoose.Types.ObjectId();
+  const userId = new mongoose.Types.ObjectId();
+  const conversationId = new mongoose.Types.ObjectId();
+  let savedTurn;
+  AdvisorConversation.create = async (data) => ({
+    ...data,
+    _id: conversationId,
+  });
+  AdvisorTurn.create = async (data) => {
+    savedTurn = data;
+    return { ...data, _id: new mongoose.Types.ObjectId(), createdAt: new Date() };
+  };
+  AdvisorConversation.updateOne = async () => ({ matchedCount: 1 });
+
+  const events = [
+    { choices: [{ delta: { content: "Hello " } }] },
+    { choices: [{ delta: { content: "world." } }] },
+    { choices: [{ finish_reason: "stop", delta: {} }] },
+  ]
+    .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+    .join("");
+  global.fetch = async (url) => {
+    if (String(url) === "https://api.tavily.com/search") {
+      return new Response(JSON.stringify({ results: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(`${events}data: [DONE]\n\n`, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  };
+
+  const req = Object.assign(new EventEmitter(), {
+    business: { _id: businessId },
+    user: { _id: userId },
+    body: { question: "  Say hello  " },
+  });
+  const res = streamResponse();
+  await advisorController.askStream(req, res);
+
+  const output = res.chunks.join("");
+  assert.match(output, /event: delta\ndata: {"text":"Hello "}/);
+  assert.match(output, /event: delta\ndata: {"text":"world\."}/);
+  assert.match(output, /event: done\ndata: .*"conversationId"/);
+  assert.equal(savedTurn.answer, "Hello world.");
+  assert.equal(String(savedTurn.business), String(businessId));
+  assert.equal(String(savedTurn.user), String(userId));
+  assert.equal(res.writableEnded, true);
 });
 
 test("ask continues only the signed-in user's conversation and sends its recent turns as context", async () => {
