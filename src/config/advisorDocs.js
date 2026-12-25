@@ -31,7 +31,8 @@ const paths = {
       summary: "Get a business performance overview",
       description:
         "Returns tenant-scoped order, paid-order-value, customer and top-service metrics for the selected rolling period and the preceding period. " +
-        "Only owners and admins can access this endpoint. Values are NGN; fully paid order value is grouped by order creation date, and payment dates/partial amounts are not stored.",
+        "Only owners and admins can access this endpoint. Values are NGN; fully paid order value is grouped by order creation date, and payment dates/partial amounts are not stored." +
+        "7d, 30d, and 90d represent rolling periods, not calendar weeks or months. For example, 7d is the last 7 days including today.",
       security,
       parameters: [
         {
@@ -137,10 +138,7 @@ const paths = {
       tags: ["Business Advisor"],
       summary: "Ask a question about the business",
       description:
-        "Combines tenant-scoped, aggregated MongoDB metrics with Tavily web search, then synthesizes an answer using an OpenAI-compatible chat-completions API. " +
-        "Each successful answer is saved to the signed-in user's private conversation history. Omit conversationId to start a conversation or provide one of your own IDs to continue it. " +
-        "Only aggregate business metrics (not customer or staff records) are sent to the model. " +
-        "Requires OPENAI_API_KEY, OPENAI_MODEL, and TAVILY_API_KEY; OPENAI_BASE_URL is optional.",
+        "Each successful answer is saved to the signed-in user's private conversation history. Omit conversationId to start a new conversation or provide one of your own IDs to continue existing conversations.",
       security,
       requestBody: {
         required: true,
