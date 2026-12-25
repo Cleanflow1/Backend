@@ -173,6 +173,8 @@ test("ask combines aggregate metrics with Tavily citations and model response", 
   assert.equal(calls.length, 2);
   assert.deepEqual(requestTimeouts, [15000, 60000]);
   assert.equal(calls[0].body.query, "How are orders doing?");
+  assert.equal(calls[1].body.reasoning_effort, "low");
+  assert.equal(calls[1].body.max_tokens, 1200);
   assert.equal(
     JSON.parse(calls[1].body.messages[1].content).businessMetrics.current
       .ordersPlaced,

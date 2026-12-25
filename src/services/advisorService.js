@@ -345,7 +345,8 @@ const generateAnswer = async (question, overview, sources, history) => {
     {
       model: process.env.OPENAI_MODEL,
       temperature: 0.2,
-      max_tokens: 800,
+      reasoning_effort: "low",
+      max_tokens: 1200,
       messages: [
         {
           role: "system",
