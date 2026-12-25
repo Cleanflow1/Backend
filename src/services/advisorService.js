@@ -358,8 +358,35 @@ const generateAnswer = async (question, overview, sources, history) => {
     MODEL_REQUEST_TIMEOUT_MS,
   );
 
-  const answer = payload.choices?.[0]?.message?.content;
-  if (typeof answer !== "string" || !answer.trim()) {
+  const choice = payload.choices?.[0];
+  const message = choice?.message;
+  const content = message?.content;
+  const answer =
+    typeof content === "string"
+      ? content.trim()
+      : Array.isArray(content)
+        ? content
+            .filter(
+              (part) =>
+                part &&
+                typeof part.text === "string" &&
+                (!part.type || part.type === "text" || part.type === "output_text"),
+            )
+            .map((part) => part.text)
+            .join("")
+            .trim()
+        : typeof message?.refusal === "string"
+          ? message.refusal.trim()
+          : "";
+
+  if (!answer) {
+    console.error("AI provider returned no answer text", {
+      model: payload.model || process.env.OPENAI_MODEL,
+      finishReason: choice?.finish_reason,
+      messageFields: message ? Object.keys(message) : [],
+      contentType: Array.isArray(content) ? "array" : typeof content,
+      refusalPresent: Boolean(message?.refusal),
+    });
     throw new AdvisorError(
       "AI provider returned an empty answer",
       502,

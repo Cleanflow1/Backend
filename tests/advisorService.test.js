@@ -12,6 +12,7 @@ const originalAggregate = Order.aggregate;
 const originalCountDocuments = Customer.countDocuments;
 const originalFetch = global.fetch;
 const originalSetTimeout = global.setTimeout;
+const originalConsoleError = console.error;
 const originalEnvironment = {
   OPENAI_API_KEY: process.env.OPENAI_API_KEY,
   OPENAI_MODEL: process.env.OPENAI_MODEL,
@@ -24,6 +25,7 @@ afterEach(() => {
   Customer.countDocuments = originalCountDocuments;
   global.fetch = originalFetch;
   global.setTimeout = originalSetTimeout;
+  console.error = originalConsoleError;
   for (const [key, value] of Object.entries(originalEnvironment)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -138,7 +140,15 @@ test("ask combines aggregate metrics with Tavily citations and model response", 
               },
             ],
           }
-        : { choices: [{ message: { content: "Orders are up." } }] };
+        : {
+            choices: [
+              {
+                message: {
+                  content: [{ type: "text", text: "Orders are up." }],
+                },
+              },
+            ],
+          };
     return new Response(JSON.stringify(response), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -165,5 +175,40 @@ test("ask combines aggregate metrics with Tavily citations and model response", 
     JSON.parse(calls[1].body.messages[1].content).businessMetrics.current
       .ordersPlaced,
     1,
+  );
+});
+
+test("ask reports an empty provider response without logging response content", async () => {
+  const businessId = new mongoose.Types.ObjectId();
+  Order.aggregate = async (pipeline) =>
+    pipeline.some((stage) => stage.$unwind) ? [] : [];
+  Customer.countDocuments = async () => 0;
+  process.env.OPENAI_API_KEY = "test-model-key";
+  process.env.OPENAI_MODEL = "test-model";
+  process.env.OPENAI_BASE_URL = "https://model.example/v1";
+  process.env.TAVILY_API_KEY = "test-search-key";
+  global.fetch = async (url) => {
+    const payload =
+      String(url) === "https://api.tavily.com/search"
+        ? { results: [] }
+        : {
+            model: "test-model",
+            choices: [
+              {
+                finish_reason: "content_filter",
+                message: { content: "" },
+              },
+            ],
+          };
+    return new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  console.error = () => {};
+
+  await assert.rejects(
+    askBusinessAdvisor({ businessId, question: "What happened?" }),
+    { code: "ADVISOR_UPSTREAM_ERROR", status: 502 },
   );
 });
