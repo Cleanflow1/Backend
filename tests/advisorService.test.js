@@ -13,6 +13,7 @@ const originalCountDocuments = Customer.countDocuments;
 const originalFetch = global.fetch;
 const originalSetTimeout = global.setTimeout;
 const originalConsoleError = console.error;
+const originalConsoleWarn = console.warn;
 const originalEnvironment = {
   OPENAI_API_KEY: process.env.OPENAI_API_KEY,
   OPENAI_MODEL: process.env.OPENAI_MODEL,
@@ -26,6 +27,7 @@ afterEach(() => {
   global.fetch = originalFetch;
   global.setTimeout = originalSetTimeout;
   console.error = originalConsoleError;
+  console.warn = originalConsoleWarn;
   for (const [key, value] of Object.entries(originalEnvironment)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -211,4 +213,47 @@ test("ask reports an empty provider response without logging response content", 
     askBusinessAdvisor({ businessId, question: "What happened?" }),
     { code: "ADVISOR_UPSTREAM_ERROR", status: 502 },
   );
+});
+
+test("ask retries a temporary AI provider 503", async () => {
+  const businessId = new mongoose.Types.ObjectId();
+  let modelAttempts = 0;
+  Order.aggregate = async (pipeline) =>
+    pipeline.some((stage) => stage.$unwind) ? [] : [];
+  Customer.countDocuments = async () => 0;
+  process.env.OPENAI_API_KEY = "test-model-key";
+  process.env.OPENAI_MODEL = "test-model";
+  process.env.OPENAI_BASE_URL = "https://model.example/v1";
+  process.env.TAVILY_API_KEY = "test-search-key";
+  global.fetch = async (url) => {
+    if (String(url) === "https://api.tavily.com/search") {
+      return new Response(JSON.stringify({ results: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    modelAttempts += 1;
+    if (modelAttempts === 1) {
+      return new Response("Temporarily unavailable", { status: 503 });
+    }
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: "The provider recovered." } }],
+      }),
+      {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+  };
+  console.warn = () => {};
+
+  const result = await askBusinessAdvisor({
+    businessId,
+    question: "How is business doing?",
+  });
+
+  assert.equal(result.answer, "The provider recovered.");
+  assert.equal(modelAttempts, 2);
 });

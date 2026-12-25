@@ -9,6 +9,7 @@ const PERIODS = { "7d": 7, "30d": 30, "90d": 90 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 const MODEL_REQUEST_TIMEOUT_MS = 60000;
+const MODEL_REQUEST_RETRIES = 2;
 const LIMITATIONS = [
   "Fully paid order value includes non-cancelled orders created in the period; payment dates and partial payment amounts are not stored.",
   "Expenses and profit are not currently tracked in the business database.",
@@ -217,35 +218,60 @@ const requestJson = async (
   headers,
   serviceName,
   timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  retries = 0,
 ) => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      console.error(`${serviceName} returned HTTP ${response.status}`);
-      throw new AdvisorError(
-        `${serviceName} request failed`,
-        502,
-        "ADVISOR_UPSTREAM_ERROR",
-      );
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+
+      if (response.status === 503 && attempt < retries) {
+        const backoffMs = 1000 * 2 ** attempt;
+        console.warn(
+          `${serviceName} returned HTTP 503; retrying in ${backoffMs} ms`,
+        );
+        await response.body?.cancel();
+        await new Promise((resolve) => setTimeout(resolve, backoffMs));
+        if (controller.signal.aborted) {
+          const error = new Error("The operation was aborted");
+          error.name = "AbortError";
+          throw error;
+        }
+        continue;
+      }
+
+      if (!response.ok) {
+        console.error(`${serviceName} returned HTTP ${response.status}`);
+        throw new AdvisorError(
+          `${serviceName} request failed`,
+          502,
+          "ADVISOR_UPSTREAM_ERROR",
+        );
+      }
+
+      try {
+        return await response.json();
+      } catch (err) {
+        console.error(`${serviceName} returned invalid JSON:`, err.message);
+        throw new AdvisorError(
+          `${serviceName} returned an invalid response`,
+          502,
+          "ADVISOR_UPSTREAM_ERROR",
+        );
+      }
     }
 
-    try {
-      return await response.json();
-    } catch (err) {
-      console.error(`${serviceName} returned invalid JSON:`, err.message);
-      throw new AdvisorError(
-        `${serviceName} returned an invalid response`,
-        502,
-        "ADVISOR_UPSTREAM_ERROR",
-      );
-    }
+    throw new AdvisorError(
+      `${serviceName} request failed`,
+      502,
+      "ADVISOR_UPSTREAM_ERROR",
+    );
   } catch (err) {
     if (err instanceof AdvisorError) throw err;
 
@@ -356,6 +382,7 @@ const generateAnswer = async (question, overview, sources, history) => {
     },
     "AI provider",
     MODEL_REQUEST_TIMEOUT_MS,
+    MODEL_REQUEST_RETRIES,
   );
 
   const choice = payload.choices?.[0];
