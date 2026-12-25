@@ -1,0 +1,161 @@
+const assert = require("node:assert/strict");
+const { afterEach, test } = require("node:test");
+const mongoose = require("mongoose");
+const Order = require("../src/models/Order");
+const Customer = require("../src/models/Customer");
+const {
+  askBusinessAdvisor,
+  getBusinessOverview,
+} = require("../src/services/advisorService");
+
+const originalAggregate = Order.aggregate;
+const originalCountDocuments = Customer.countDocuments;
+const originalFetch = global.fetch;
+const originalEnvironment = {
+  OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+  OPENAI_MODEL: process.env.OPENAI_MODEL,
+  OPENAI_BASE_URL: process.env.OPENAI_BASE_URL,
+  TAVILY_API_KEY: process.env.TAVILY_API_KEY,
+};
+
+afterEach(() => {
+  Order.aggregate = originalAggregate;
+  Customer.countDocuments = originalCountDocuments;
+  global.fetch = originalFetch;
+  for (const [key, value] of Object.entries(originalEnvironment)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+test("overview compares business-scoped windows and converts kobo to NGN", async () => {
+  const businessId = new mongoose.Types.ObjectId();
+  const now = new Date("2026-12-25T00:00:00.000Z");
+  const pipelines = [];
+
+  Order.aggregate = async (pipeline) => {
+    pipelines.push(pipeline);
+    if (pipeline.some((stage) => stage.$unwind)) {
+      return [
+        { _id: "Wash & Fold", quantity: 3, orderValueKobo: 123450 },
+      ];
+    }
+    return [
+      {
+        _id: "current",
+        ordersPlaced: 3,
+        cancelledOrders: 1,
+        completedOrders: 1,
+        activeOrders: 1,
+        bookedOrderValueKobo: 300000,
+        fullyPaidOrderValueKobo: 150000,
+      },
+      {
+        _id: "previous",
+        ordersPlaced: 2,
+        cancelledOrders: 0,
+        completedOrders: 1,
+        activeOrders: 1,
+        bookedOrderValueKobo: 200000,
+        fullyPaidOrderValueKobo: 100000,
+      },
+    ];
+  };
+  Customer.countDocuments = async (filter) =>
+    filter.createdAt.$gte.getTime() === now.getTime() - 7 * 24 * 60 * 60 * 1000
+      ? 4
+      : 3;
+
+  const result = await getBusinessOverview(businessId, "7d", now);
+
+  assert.equal(pipelines.length, 2);
+  assert.equal(pipelines[0][0].$match.business, businessId);
+  assert.equal(result.current.bookedOrderValue, 3000);
+  assert.equal(result.current.fullyPaidOrderValue, 1500);
+  assert.equal(result.current.averageOrderValue, 1500);
+  assert.equal(result.current.newCustomers, 4);
+  assert.equal(result.previous.newCustomers, 3);
+  assert.equal(result.change.ordersPlacedPercent, 50);
+  assert.deepEqual(result.current.topServices, [
+    { name: "Wash & Fold", quantity: 3, orderValue: 1234.5 },
+  ]);
+});
+
+test("overview rejects unsupported periods before querying MongoDB", async () => {
+  let queried = false;
+  Order.aggregate = async () => {
+    queried = true;
+    return [];
+  };
+
+  await assert.rejects(
+    getBusinessOverview(new mongoose.Types.ObjectId(), "constructor"),
+    { code: "INVALID_PERIOD", status: 400 },
+  );
+  assert.equal(queried, false);
+});
+
+test("ask combines aggregate metrics with Tavily citations and model response", async () => {
+  const businessId = new mongoose.Types.ObjectId();
+  const calls = [];
+  Order.aggregate = async (pipeline) =>
+    pipeline.some((stage) => stage.$unwind)
+      ? []
+      : [
+          {
+            _id: "current",
+            ordersPlaced: 1,
+            cancelledOrders: 0,
+            completedOrders: 0,
+            activeOrders: 1,
+            bookedOrderValueKobo: 10000,
+            fullyPaidOrderValueKobo: 0,
+          },
+        ];
+  Customer.countDocuments = async () => 0;
+  process.env.OPENAI_API_KEY = "test-model-key";
+  process.env.OPENAI_MODEL = "test-model";
+  process.env.OPENAI_BASE_URL = "https://model.example/v1";
+  process.env.TAVILY_API_KEY = "test-search-key";
+  global.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({ url: String(url), body });
+    const response =
+      String(url) === "https://api.tavily.com/search"
+        ? {
+            results: [
+              {
+                title: "Industry source",
+                url: "https://example.com/report",
+                content: "Relevant external context",
+              },
+            ],
+          }
+        : { choices: [{ message: { content: "Orders are up." } }] };
+    return new Response(JSON.stringify(response), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  const result = await askBusinessAdvisor({
+    businessId,
+    question: "How are orders doing?",
+  });
+
+  assert.equal(result.answer, "Orders are up.");
+  assert.deepEqual(result.sources, [
+    {
+      citation: "[1]",
+      title: "Industry source",
+      url: "https://example.com/report",
+    },
+  ]);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].body.query, "How are orders doing?");
+  assert.equal(
+    JSON.parse(calls[1].body.messages[1].content).businessMetrics.current
+      .ordersPlaced,
+    1,
+  );
+});
